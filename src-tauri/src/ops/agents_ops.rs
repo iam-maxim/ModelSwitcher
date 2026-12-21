@@ -210,6 +210,9 @@ pub fn toggle_model_binding(
             match pos {
                 Some(i) => {
                     p.bindings.remove(i);
+                    // 级联清理该绑定的思考档位映射，避免残留孤儿条目。
+                    p.thinking_level_mappings
+                        .remove(&format!("{}::{}", sub_id, model_id));
                     if p.default_binding.sub_id == sub_id
                         && p.default_binding.model_id == model_id
                     {
@@ -265,32 +268,107 @@ fn rollback_bindings(
     });
 }
 
-/// 设置某 Agent 的思考档位缺失自动映射方向（`up` 或 `down`）。
-pub fn set_thinking_fallback_direction(
+/// 保存某 Agent 的思考档位映射（桑基图编辑结果）。
+///
+/// 校验：Agent 存在且声明了思考档位；每个 `bindingKey` 必须对应当前绑定；每个 `tierId` 必须
+/// 在该 Agent 的档位清单内；每个 `optionId` 必须属于目标模型当前的 `reasoningLevels`。
+/// 保存后级联清理失效条目、持久化，并经 `with_refreshed_agents` 触发启用中 Agent 的配置重写，
+/// 使配置投影（如 Antigravity 的能力声明）立即生效。
+pub fn set_thinking_level_mappings(
     app: &AppState,
     agent_id: &str,
-    direction: &str,
+    mappings: BTreeMap<String, BTreeMap<String, String>>,
 ) -> Result<String, String> {
     let agent = agents::registry().get(agent_id).ok_or("未知 Agent")?;
-    if agent.thinking_tiers().is_empty() {
+    let tiers = agent.thinking_tiers();
+    if tiers.is_empty() {
         return Err("该 Agent 不支持思考档位映射".into());
     }
-    let parsed = crate::model::ThinkingFallbackDirection::try_parse(direction)?;
-    match edit_and_save_plan(app, agent_id, true, |_subs, p| {
-        if p.thinking_fallback_direction == parsed {
+    let plan = app.find_plan(agent_id).ok_or("未知 Agent")?;
+    let valid_tiers: std::collections::HashSet<&str> =
+        tiers.iter().map(|t| t.id.as_str()).collect();
+    let valid_bindings: std::collections::HashSet<String> = plan
+        .bindings
+        .iter()
+        .map(|b| format!("{}::{}", b.sub_id, b.model_id))
+        .collect();
+
+    let mut cleaned: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (binding_key, tier_map) in &mappings {
+        if !valid_bindings.contains(binding_key) {
+            continue; // 已解绑的模型：静默丢弃
+        }
+        let Some((sub_id, model_id)) = binding_key.split_once("::") else {
+            continue;
+        };
+        let Some(levels) = app.find_sub(sub_id).and_then(|sub| {
+            sub.models
+                .iter()
+                .find(|m| m.id == model_id)
+                .map(|m| m.reasoning_levels.clone())
+        }) else {
+            continue;
+        };
+        let mut entry: BTreeMap<String, String> = BTreeMap::new();
+        for (tier_id, option_id) in tier_map {
+            if valid_tiers.contains(tier_id.as_str()) && levels.iter().any(|l| l == option_id) {
+                entry.insert(tier_id.clone(), option_id.clone());
+            }
+        }
+        if !entry.is_empty() {
+            cleaned.insert(binding_key.clone(), entry);
+        }
+    }
+
+    match edit_and_save_plan(app, agent_id, true, move |_subs, p| {
+        if p.thinking_level_mappings == cleaned {
             return Ok(None);
         }
-        p.thinking_fallback_direction = parsed;
+        p.thinking_level_mappings = cleaned;
         Ok(Some(()))
     })? {
         None => Ok(String::new()),
-        Some(_) => Ok(match parsed {
-            crate::model::ThinkingFallbackDirection::Up => "✓ 缺失档位将自动向高一档映射".into(),
-            crate::model::ThinkingFallbackDirection::Down => {
-                "✓ 缺失档位将自动向低一档映射".into()
-            }
-        }),
+        Some(_) => Ok(super::common::with_refreshed_agents(
+            app,
+            "✓ 已保存思考档位映射".to_string(),
+        )),
     }
+}
+
+/// 级联清理指向已失效 `optionId` 的映射条目（订阅池移除某档位时调用）。
+/// 返回是否有改动。
+pub fn prune_thinking_mappings_for_level(
+    app: &AppState,
+    sub_id: &str,
+    model_id: &str,
+    removed_level: &str,
+) -> bool {
+    let binding_key = format!("{}::{}", sub_id, model_id);
+    let mut changed = false;
+    for plan in app.plans() {
+        let Some(entry) = plan.thinking_level_mappings.get(&binding_key) else {
+            continue;
+        };
+        if !entry.values().any(|v| v == removed_level) {
+            continue;
+        }
+        let key = binding_key.clone();
+        let level = removed_level.to_string();
+        let edited = edit_and_save_plan(app, &plan.agent_id, true, move |_subs, p| {
+            let Some(entry) = p.thinking_level_mappings.get_mut(&key) else {
+                return Ok(None);
+            };
+            entry.retain(|_, v| v != &level);
+            if entry.is_empty() {
+                p.thinking_level_mappings.remove(&key);
+            }
+            Ok(Some(()))
+        });
+        if matches!(edited, Ok(Some(_))) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn toggle_all_models_for_sub(
@@ -333,6 +411,8 @@ pub fn toggle_all_models_for_sub(
                 }
             } else {
                 p.bindings.retain(|b| b.sub_id != sub_id);
+                p.thinking_level_mappings
+                    .retain(|key, _| key.split_once("::").is_some_and(|(sid, _)| sid != sub_id));
                 if p.default_binding.sub_id == sub_id {
                     p.default_binding = p.bindings.first().cloned().unwrap_or_default();
                 }

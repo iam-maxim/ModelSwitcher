@@ -391,7 +391,13 @@ export default function AgentsPage({
                   {agent.supportsAuxiliaryModelLock && hasThinkingMapping && (
                     <Divider style={{ margin: "12px 0" }} />
                   )}
-                  {hasThinkingMapping && <AgentThinkingSection agent={agent} />}
+                  {hasThinkingMapping && (
+                    <AgentThinkingSection
+                      agent={agent}
+                      subscriptions={subscriptions}
+                      onOpenPool={onOpenPool}
+                    />
+                  )}
                 </SurfaceCard>
               )}
             </>

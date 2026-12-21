@@ -3,10 +3,10 @@
 use crate::model::WireProtocol;
 use serde_json::Value;
 
-/// Harness 向用户暴露的思考档位（用于自动映射预览表列）。
+/// Harness 向用户暴露的思考档位（右侧桑基图列）。
 ///
 /// `id` 是 harness 私有命名空间（如 `off`、`low`、`xhigh`），
-/// 在网关运行时按自动映射规则落到模型实际声明的 `ModelSpec.reasoningLevels`。
+/// 与 `ModelSpec.reasoningLevels` 的规范七档不要求一一对应，由用户映射显式指定落点。
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessThinkingTier {
@@ -19,15 +19,15 @@ pub struct HarnessThinkingTier {
     pub tone: String,
 }
 
-/// Harness 的思考参数转发模式；网关运行时按此分派自动映射改写策略。
+/// Harness 的思考参数转发模式；网关运行时按此分派映射改写策略。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ThinkingForwardMode {
-    /// schema 与 PD 七档同构：缺失档位按方向自动映射后改写，命中则透传（opencode/omp/codex/kimi/dsh）。
+    /// schema 与 PD 七档同构：按映射改写后原样透传（opencode/omp/codex/kimi/dsh）。
     CanonicalPassthrough,
-    /// 档位清单是 harness 私有的，但线协议字段与标准同名：缺失档位自动映射后写同名字段。
+    /// 档位清单是 harness 私有的，但线协议字段与标准同名：按映射改写后写同名字段。
     PrivateSchema,
-    /// 别名继承架构：配置层无法逐档声明（behavesAs），仅在网关运行时按方向自动映射改写
+    /// 别名继承架构：配置层无法逐档声明（behavesAs），仅在网关运行时按映射改写
     /// （claude-desktop / claude）。
     AliasInherited,
     /// harness 配置无思考字段：任何情况下不干预请求。
@@ -233,4 +233,3 @@ pub fn default_read_incoming_thinking(req: &Value, protocol: WireProtocol) -> In
         }
     }
 }
-

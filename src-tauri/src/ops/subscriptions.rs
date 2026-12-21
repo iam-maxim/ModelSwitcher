@@ -334,6 +334,8 @@ pub fn delete_subscription(app: &AppState, sub_id: &str) -> String {
             for plan in plans.iter_mut() {
                 let before = plan.bindings.len();
                 plan.bindings.retain(|b| b.sub_id != sub_id);
+                plan.thinking_level_mappings
+                    .retain(|key, _| key.split_once("::").is_some_and(|(sid, _)| sid != sub_id));
                 let mut dirty = plan.bindings.len() != before;
                 if plan.default_binding.sub_id == sub_id {
                     plan.default_binding = plan.bindings.first().cloned().unwrap_or_default();
@@ -653,10 +655,12 @@ pub fn toggle_model_modality(
 }
 
 pub fn toggle_model_reasoning(app: &AppState, sub_id: &str, model_id: &str, level: &str) -> String {
+    let removed_level = std::cell::Cell::new(false);
     let hit = match edit_and_save_sub(app, sub_id, true, |sub| {
         if let Some(m) = sub.models.iter_mut().find(|m| m.id == model_id) {
             if let Some(pos) = m.reasoning_levels.iter().position(|x| x == level) {
                 m.reasoning_levels.remove(pos);
+                removed_level.set(true);
             } else {
                 m.reasoning_levels.push(level.to_string());
             }
@@ -672,6 +676,10 @@ pub fn toggle_model_reasoning(app: &AppState, sub_id: &str, model_id: &str, leve
         Err(e) => return format!("⚠ {}", e),
     };
     if hit {
+        if removed_level.get() {
+            // 该档位已从模型移除：级联清理所有 Agent 中指向它的映射条目。
+            super::agents_ops::prune_thinking_mappings_for_level(app, sub_id, model_id, level);
+        }
         super::common::with_refreshed_agents(app, format!("✓ 已更新 {} 思考强度", model_id))
     } else {
         String::new()
@@ -760,6 +768,15 @@ pub fn remove_models_from_sub(app: &AppState, sub_id: &str, model_ids: &[String]
                 let mut changed = false;
                 plan.bindings.retain(|b| {
                     let hit = b.sub_id == sub_id && model_ids.contains(&b.model_id);
+                    if hit {
+                        changed = true;
+                    }
+                    !hit
+                });
+                plan.thinking_level_mappings.retain(|key, _| {
+                    let hit = key.split_once("::").is_some_and(|(sid, mid)| {
+                        sid == sub_id && model_ids.contains(&mid.to_string())
+                    });
                     if hit {
                         changed = true;
                     }
