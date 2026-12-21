@@ -21,7 +21,7 @@ impl Provider for ExternalJsonProvider {
     }
 }
 
-/// Load user plugins from ~/.providerdock/plugins/providers/*.json.
+/// Load user plugins from ~/.modelswitcher/plugins/providers/*.json.
 pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
     let dir = crate::paths::providers_plugin_dir();
     let entries = match std::fs::read_dir(&dir) {
@@ -37,7 +37,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
         if let Ok(meta) = std::fs::metadata(&path) {
             if meta.len() > 256 * 1024 {
                 crate::logger::warn(
-                    "providerdock.plugin",
+                    "modelswitcher.plugin",
                     &format!("外部 Provider 文件过大 (>256 KiB): {}", path.display()),
                 );
                 continue;
@@ -47,7 +47,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
             Ok(t) => t,
             Err(e) => {
                 crate::logger::warn(
-                    "providerdock.plugin",
+                    "modelswitcher.plugin",
                     &format!("无法读取外部 Provider {}: {}", path.display(), e),
                 );
                 continue;
@@ -57,7 +57,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
             Ok(v @ Value::Object(_)) => v,
             _ => {
                 crate::logger::warn(
-                    "providerdock.plugin",
+                    "modelswitcher.plugin",
                     &format!("外部 Provider JSON 无效: {}", path.display()),
                 );
                 continue;
@@ -82,7 +82,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         {
             crate::logger::warn(
-                "providerdock.plugin",
+                "modelswitcher.plugin",
                 &format!("外部 Provider 缺少或非法 id/displayName: {}", path.display()),
             );
             continue;
@@ -101,7 +101,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
             });
             if !valid {
                 crate::logger::warn(
-                    "providerdock.plugin",
+                    "modelswitcher.plugin",
                     &format!("外部 Provider defaultEndpoint 非法: {}", path.display()),
                 );
                 continue;
@@ -141,7 +141,7 @@ pub fn load_external_providers() -> Vec<Arc<dyn Provider>> {
             "none" => "none",
             _ => "balance",
         };
-        crate::logger::info("providerdock.plugin", &format!("已加载外部 Provider: {}", id));
+        crate::logger::info("modelswitcher.plugin", &format!("已加载外部 Provider: {}", id));
         out.push(Arc::new(ExternalJsonProvider {
             desc: ProviderDescriptor {
                 id,

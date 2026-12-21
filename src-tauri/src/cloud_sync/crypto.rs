@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::io::{Read, Write};
 
-pub const FORMAT_V1: &str = "providerdock-sync-v1";
-pub const FORMAT_V2: &str = "providerdock-sync-v2";
+pub const FORMAT_V1: &str = "modelswitcher-sync-v1";
+pub const FORMAT_V2: &str = "modelswitcher-sync-v2";
 pub const PBKDF2_ITERATIONS: u32 = 600_000;
 const MIN_DECODE_ITERATIONS: u32 = 100_000;
 const MAX_DECODE_ITERATIONS: u32 = 2_000_000;

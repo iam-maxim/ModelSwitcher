@@ -43,7 +43,7 @@ pub fn edit_and_save_plan<R>(
         Ok(g) => g,
         Err(_) => {
             let msg = format!("更新 Agent 方案 {} 失败: 数据库锁异常", agent_id);
-            crate::logger::warn("providerdock.storage", &msg);
+            crate::logger::warn("modelswitcher.storage", &msg);
             return Err(msg);
         }
     };
@@ -67,7 +67,7 @@ pub fn edit_and_save_plan<R>(
                     Err(e) => {
                         *slot = previous;
                         let msg = format!("保存 Agent 方案 {} 失败: {}", agent_id, e);
-                        crate::logger::warn("providerdock.storage", &msg);
+                        crate::logger::warn("modelswitcher.storage", &msg);
                         Some(Err(msg))
                     }
                     Ok(()) => Some(Ok(Some((saved, out)))),
@@ -79,7 +79,7 @@ pub fn edit_and_save_plan<R>(
         // Outer `None`: the router lock was poisoned.
         None => {
             let msg = format!("更新 Agent 方案 {} 失败: 路由状态锁异常", agent_id);
-            crate::logger::warn("providerdock.storage", &msg);
+            crate::logger::warn("modelswitcher.storage", &msg);
             Err(msg)
         }
         // Inner `None`: the agent has no plan row.
@@ -104,7 +104,7 @@ pub fn update_sub(app: &AppState, sub: &crate::model::SubscriptionAccount) {
         Ok(db) => {
             if let Err(e) = db.save_subscription(sub) {
                 crate::logger::warn(
-                    "providerdock.storage",
+                    "modelswitcher.storage",
                     &format!("保存订阅 {} 失败: {}", sub.id, e),
                 );
             }
@@ -116,7 +116,7 @@ pub fn update_sub(app: &AppState, sub: &crate::model::SubscriptionAccount) {
         }
         Err(_) => {
             crate::logger::warn(
-                "providerdock.storage",
+                "modelswitcher.storage",
                 &format!("保存订阅 {} 失败: 数据库锁异常", sub.id),
             );
         }
@@ -136,7 +136,7 @@ pub fn edit_and_save_sub<R>(
         Ok(g) => g,
         Err(_) => {
             let msg = format!("更新订阅 {} 失败: 数据库锁异常", sub_id);
-            crate::logger::warn("providerdock.storage", &msg);
+            crate::logger::warn("modelswitcher.storage", &msg);
             return Err(msg);
         }
     };
@@ -157,7 +157,7 @@ pub fn edit_and_save_sub<R>(
             }
         });
         let msg = format!("保存订阅 {} 失败: {}", sub_id, e);
-        crate::logger::warn("providerdock.storage", &msg);
+        crate::logger::warn("modelswitcher.storage", &msg);
         return Err(msg);
     }
     drop(db);

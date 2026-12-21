@@ -1,5 +1,5 @@
 //! Shared configuration rendering, parsing, validation, and reverse-scanning
-//! for ProviderDock's built-in `mcp-bridge` subcommand.
+//! for ModelSwitcher's built-in `mcp-bridge` subcommand.
 
 use crate::agents::config_io::extract_http_url;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 pub const BRIDGE_SUBCOMMAND: &str = "mcp-bridge";
-pub const BRIDGE_VERSION_FLAG: &str = "--providerdock-bridge-version";
+pub const BRIDGE_VERSION_FLAG: &str = "--modelswitcher-bridge-version";
 pub const CURRENT_BRIDGE_VERSION: u32 = 1;
 pub const SUPPORTED_BRIDGE_VERSIONS: &[u32] = &[1];
 
@@ -336,7 +336,7 @@ fn string_args(entry: &Value) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Extract `--providerdock-bridge-version <N>` from a `mcp-bridge` entry, even if
+/// Extract `--modelswitcher-bridge-version <N>` from a `mcp-bridge` entry, even if
 /// other flags are from an older or newer schema, for startup self-healing.
 pub fn extract_bridge_marker_version(entry: &Value) -> Option<u32> {
     let cmd = entry.get("command").and_then(|v| v.as_str())?.trim();
@@ -438,11 +438,11 @@ mod tests {
     fn test_exe_path() -> PathBuf {
         #[cfg(windows)]
         {
-            PathBuf::from(r"C:\Program Files\ProviderDock\ProviderDock.exe")
+            PathBuf::from(r"C:\Program Files\ModelSwitcher\ModelSwitcher.exe")
         }
         #[cfg(not(windows))]
         {
-            PathBuf::from("/Applications/ProviderDock.app/Contents/MacOS/ProviderDock")
+            PathBuf::from("/Applications/ModelSwitcher.app/Contents/MacOS/ModelSwitcher")
         }
     }
 

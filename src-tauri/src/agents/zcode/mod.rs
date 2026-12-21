@@ -1,6 +1,6 @@
 //! ZCode：桌面端和 CLI 共用 `~/.zcode/v2/provider_config.json`。
 //!
-//! 只合并 `providerdock*` 规则。日常 restore 不用整份 `.orig` 覆盖，
+//! 只合并 `modelswitcher*` 规则。日常 restore 不用整份 `.orig` 覆盖，
 //! 因为启用之后桌面端可能又写入了新的账号 provider。`.orig` 只是首次写入留下的诊断副本。
 //! MCP 不进这份文件，由 `mcp` 模块双写 CLI 的两份配置。
 
@@ -26,7 +26,7 @@ pub struct ZcodeAgent;
 const PROVIDER_FILE: &str = "~/.zcode/v2/provider_config.json";
 
 fn is_our_id(id: &str) -> bool {
-    id == "providerdock" || id.starts_with("providerdock-")
+    id == "modelswitcher" || id.starts_with("modelswitcher-")
 }
 
 fn is_reserved(id: &str) -> bool {
@@ -35,9 +35,9 @@ fn is_reserved(id: &str) -> bool {
 
 fn canonical(proto: WireProtocol) -> &'static str {
     match proto {
-        WireProtocol::OpenAiChat => "providerdock",
-        WireProtocol::OpenAiResponses => "providerdock-responses",
-        WireProtocol::Anthropic => "providerdock-anthropic",
+        WireProtocol::OpenAiChat => "modelswitcher",
+        WireProtocol::OpenAiResponses => "modelswitcher-responses",
+        WireProtocol::Anthropic => "modelswitcher-anthropic",
     }
 }
 
@@ -92,8 +92,8 @@ fn choose_default<'a>(ctx: &'a PlanCtx<'a>, ordered: &'a [AgentBinding]) -> &'a 
 
 fn slugged(sub_id: &str, used: &mut HashSet<String>) -> Result<String, String> {
     let slug = sanitize_ascii_slug(sub_id).unwrap_or_else(|| "sub".into());
-    let mut id = format!("providerdock-{slug}");
-    if id == "providerdock-responses" || id == "providerdock-anthropic" {
+    let mut id = format!("modelswitcher-{slug}");
+    if id == "modelswitcher-responses" || id == "modelswitcher-anthropic" {
         id.push_str("-key");
     }
     if is_reserved(&id) || !is_our_id(&id) {
@@ -481,6 +481,6 @@ impl Agent for ZcodeAgent {
             &backups_dir(),
             &["zcode", "zcode_mcp_config", "zcode_mcp_setting"],
         );
-        Ok("已重置 ZCode 的 ProviderDock 配置".into())
+        Ok("已重置 ZCode 的 ModelSwitcher 配置".into())
     }
 }

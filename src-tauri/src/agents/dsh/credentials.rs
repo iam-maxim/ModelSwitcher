@@ -9,8 +9,8 @@ use super::patch::{backup_path_in, ensure_trailing_newline};
 use crate::agents::config_io::remove_file_if_exists;
 
 pub(crate) const BACKUP_KEY_CREDS: &str = "dsh_creds";
-pub(crate) const GATEWAY_API_KEY_ENV: &str = "PROVIDERDOCK_GATEWAY_API_KEY";
-pub(crate) const MANAGED_CRED_PREFIX: &str = "PROVIDERDOCK_";
+pub(crate) const GATEWAY_API_KEY_ENV: &str = "MODELSWITCHER_GATEWAY_API_KEY";
+pub(crate) const MANAGED_CRED_PREFIX: &str = "MODELSWITCHER_";
 
 fn is_valid_posix_credential_ref(name: &str) -> bool {
     let mut chars = name.chars();
@@ -162,7 +162,7 @@ pub(crate) fn update_credentials_yaml(
     Ok(Some(ensure_trailing_newline(doc.to_string())))
 }
 
-pub(crate) fn strip_providerdock_credentials(creds_path: &Path) -> Result<(), String> {
+pub(crate) fn strip_modelswitcher_credentials(creds_path: &Path) -> Result<(), String> {
     if !creds_path.is_file() {
         return Ok(());
     }

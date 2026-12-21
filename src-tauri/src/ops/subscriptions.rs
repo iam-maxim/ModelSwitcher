@@ -184,7 +184,7 @@ pub fn save_subscription(
     };
 
     if let Err(e) = db_guard.save_subscription(&saved_sub) {
-        crate::logger::warn("providerdock.db", &format!("保存订阅失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存订阅失败: {}", e));
         // Persist failed: reload router state from disk so UI never shows unsaved edits.
         drop(db_guard);
         app.reload_from_db();
@@ -271,7 +271,7 @@ pub fn move_subscription(app: &AppState, from: usize, to: usize) -> Result<Strin
         return Ok(String::new());
     };
     if let Err(e) = db.save_subscription_order(&ordered_ids) {
-        crate::logger::warn("providerdock.db", &format!("保存订阅排序失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存订阅排序失败: {}", e));
         let _ = app.with_routing_mut(|subs, _| *subs = previous);
         return Err(format!("保存订阅排序失败: {}", e));
     }
@@ -306,7 +306,7 @@ pub fn toggle_subscription_floating(app: &AppState, sub_id: &str) -> String {
         }
     };
     if let Err(e) = db.save_subscription(&updated) {
-        crate::logger::warn("providerdock.db", &format!("保存悬浮窗设置失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存悬浮窗设置失败: {}", e));
         restore(app);
         drop(db);
         return format!("⚠ 保存失败: {}", e);
@@ -353,12 +353,12 @@ pub fn delete_subscription(app: &AppState, sub_id: &str) -> String {
     };
     let mut persist_err: Option<String> = None;
     if let Err(e) = db.delete_subscription(sub_id) {
-        crate::logger::warn("providerdock.db", &format!("删除订阅失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("删除订阅失败: {}", e));
         persist_err = Some(format!("删除订阅失败: {}", e));
     } else {
         for plan in &changed_plans {
             if let Err(e) = db.save_agent_plan(plan) {
-                crate::logger::warn("providerdock.db", &format!("保存 Agent 绑定失败: {}", e));
+                crate::logger::warn("modelswitcher.db", &format!("保存 Agent 绑定失败: {}", e));
                 persist_err = Some(format!("保存 Agent 绑定失败: {}", e));
                 break;
             }
@@ -799,7 +799,7 @@ pub fn remove_models_from_sub(app: &AppState, sub_id: &str, model_ids: &[String]
         for plan in &changed_plans {
             if let Err(e) = db.save_agent_plan(plan) {
                 let msg = format!("保存 Agent 绑定失败: {}", e);
-                crate::logger::warn("providerdock.db", &msg);
+                crate::logger::warn("modelswitcher.db", &msg);
                 persist_errs.push(msg);
             }
         }

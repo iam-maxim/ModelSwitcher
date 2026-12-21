@@ -241,7 +241,7 @@ pub trait Provider: Send + Sync {
             }
 
             crate::logger::info(
-                "providerdock.quota",
+                "modelswitcher.quota",
                 &format!(
                     "Quota request: sub={} ({}) provider={} method={} url={}",
                     sub.name,
@@ -257,7 +257,7 @@ pub trait Provider: Send + Sync {
             let body = read_quota_body_bounded(resp, 2 * 1024 * 1024).await?;
 
             crate::logger::info(
-                "providerdock.quota",
+                "modelswitcher.quota",
                 &format!(
                     "Quota response: sub={} httpStatus={} bytes={}",
                     sub.name,
@@ -520,7 +520,7 @@ pub fn default_build_upstream_request(
 
     if !has_header(&req.headers, "User-Agent") {
         req.headers
-            .push(("User-Agent".into(), "providerdock/1.0".into()));
+            .push(("User-Agent".into(), "modelswitcher/1.0".into()));
     }
     req
 }

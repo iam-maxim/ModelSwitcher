@@ -11,7 +11,7 @@ pub(super) fn initialize_request_payload() -> Value {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
             "clientInfo": {
-                "name": "ProviderDock",
+                "name": "ModelSwitcher",
                 "version": env!("CARGO_PKG_VERSION")
             }
         }

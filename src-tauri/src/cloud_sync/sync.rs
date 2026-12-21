@@ -157,7 +157,7 @@ pub async fn upload_now(app: &AppState, skip_if_unchanged: bool) -> Result<Strin
         if let Some(prev) = previous_backup {
             if let Err(rb_err) = backend.write_file(BACKUP_FILENAME, prev).await {
                 crate::logger::warn(
-                    "providerdock.cloud_sync",
+                    "modelswitcher.cloud_sync",
                     &format!("回滚云端备份失败: {}", rb_err),
                 );
             }

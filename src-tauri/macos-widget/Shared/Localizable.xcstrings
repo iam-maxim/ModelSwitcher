@@ -141,22 +141,22 @@
         }
       }
     },
-    "ProviderDock" : {
+    "ModelSwitcher" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProviderDock"
+            "value" : "ModelSwitcher"
           }
         }
       }
     },
-    "ProviderDock总览" : {
+    "ModelSwitcher总览" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProviderDock Overview"
+            "value" : "ModelSwitcher Overview"
           }
         }
       }
@@ -481,12 +481,12 @@
         }
       }
     },
-    "右键点击 macOS 桌面空白处 → 选择「编辑小组件…」→ 搜索「ProviderDock」即可将小号/中号/大号小组件拖到桌面。" : {
+    "右键点击 macOS 桌面空白处 → 选择「编辑小组件…」→ 搜索「ModelSwitcher」即可将小号/中号/大号小组件拖到桌面。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Right-click on your macOS desktop → choose \"Edit Widgets…\" → search for \"ProviderDock\" and drag Small, Medium, or Large widgets to your desktop."
+            "value" : "Right-click on your macOS desktop → choose \"Edit Widgets…\" → search for \"ModelSwitcher\" and drag Small, Medium, or Large widgets to your desktop."
           }
         }
       }
@@ -691,12 +691,12 @@
         }
       }
     },
-    "打开「ProviderDock」App 添加" : {
+    "打开「ModelSwitcher」App 添加" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open \"ProviderDock\" app to add"
+            "value" : "Open \"ModelSwitcher\" app to add"
           }
         }
       }

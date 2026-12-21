@@ -234,7 +234,7 @@ pub fn check_updates(skills: &[Value]) -> (Vec<String>, String) {
             Ok(id) => id,
             Err(e) => {
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!("跳过非法 skill id 检查更新：{}", e),
                 );
                 continue;

@@ -136,7 +136,7 @@ fn mcp_masked_secrets_roundtrip_preserves_stored_values() {
 
 #[test]
 fn disabled_agent_allows_model_binding_edits_without_writing_config() {
-    let dir = std::env::temp_dir().join(format!("providerdock-disabled-models-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-disabled-models-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -217,7 +217,7 @@ fn disabled_agent_allows_model_binding_edits_without_writing_config() {
 
 #[test]
 fn mcp_selection_syncs_even_when_agent_disabled() {
-    let dir = std::env::temp_dir().join(format!("providerdock-disabled-mcp-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-disabled-mcp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -284,7 +284,7 @@ fn mcp_selection_syncs_even_when_agent_disabled() {
 
 #[test]
 fn disabled_agent_route_mode_persists_and_applies_on_enable() {
-    let dir = std::env::temp_dir().join(format!("providerdock-disabled-route-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-disabled-route-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -342,7 +342,7 @@ fn disabled_agent_route_mode_persists_and_applies_on_enable() {
 
 #[test]
 fn ops_reset_agent_to_default_disables_plan_and_reads_current_file() {
-    let dir = std::env::temp_dir().join(format!("providerdock-ops-reset-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-ops-reset-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -384,7 +384,7 @@ fn ops_reset_agent_to_default_disables_plan_and_reads_current_file() {
     crate::ops::agents_ops::toggle_agent_enabled(&app, "opencode").unwrap();
     let enabled_view = crate::ops::agents_ops::read_agent_config_file("opencode").unwrap();
     assert!(enabled_view.exists);
-    assert!(enabled_view.content.contains("providerdock"));
+    assert!(enabled_view.content.contains("modelswitcher"));
 
     // 重置为官方默认：文件恢复为官方 schema、自动停用托管、保留预选模型绑定
     let msg = crate::ops::agents_ops::reset_agent_to_default(&app, "opencode").unwrap();
@@ -410,7 +410,7 @@ fn ops_reset_agent_to_default_disables_plan_and_reads_current_file() {
 
 #[test]
 fn preview_agent_config_matches_written_file_with_mcp() {
-    let dir = std::env::temp_dir().join(format!("providerdock-preview-exact-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-preview-exact-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -519,7 +519,7 @@ fn preview_agent_config_matches_written_file_with_mcp() {
 
 #[test]
 fn claude_desktop_no_remote_mcp_skips_bridge_and_path_refresh() {
-    let dir = std::env::temp_dir().join(format!("providerdock-cd-no-remote-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-cd-no-remote-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -553,7 +553,7 @@ fn claude_desktop_no_remote_mcp_skips_bridge_and_path_refresh() {
 
     // Even if target does not exist or contains invalid JSON, pre-gate must skip all config IO
     let missing_target = dir.join("missing_claude_desktop_config.json");
-    let exe = dir.join("ProviderDock");
+    let exe = dir.join("ModelSwitcher");
     let refreshed_missing =
         crate::ops::mcp::refresh_claude_desktop_bridge_at(&app, &missing_target, &exe).unwrap();
     assert!(!refreshed_missing);
@@ -574,14 +574,14 @@ fn claude_desktop_no_remote_mcp_skips_bridge_and_path_refresh() {
 
 #[test]
 fn claude_desktop_path_refresh_handles_alias_and_version() {
-    let dir = std::env::temp_dir().join(format!("providerdock-cd-refresh-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-cd-refresh-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
 
     let real_bin_dir = dir.join("real_bin");
     std::fs::create_dir_all(&real_bin_dir).unwrap();
-    let real_exe = real_bin_dir.join("ProviderDock");
+    let real_exe = real_bin_dir.join("ModelSwitcher");
     std::fs::write(&real_exe, b"bin").unwrap();
 
     let cfg = dir.join("claude_desktop_config.json");
@@ -614,7 +614,7 @@ fn claude_desktop_path_refresh_handles_alias_and_version() {
     // 1. Same canonical path (including symlink alias on Unix) must NOT rewrite
     #[cfg(unix)]
     let alias_exe = {
-        let link_exe = dir.join("ProviderDock-link");
+        let link_exe = dir.join("ModelSwitcher-link");
         std::os::unix::fs::symlink(&real_exe, &link_exe).unwrap();
         link_exe
     };
@@ -626,7 +626,7 @@ fn claude_desktop_path_refresh_handles_alias_and_version() {
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before_text);
 
     // 2. Moved executable path triggers rewrite to new exe path
-    let moved_exe = dir.join("MovedApp").join("ProviderDock");
+    let moved_exe = dir.join("MovedApp").join("ModelSwitcher");
     std::fs::create_dir_all(moved_exe.parent().unwrap()).unwrap();
     std::fs::write(&moved_exe, b"bin2").unwrap();
     assert!(crate::ops::mcp::refresh_claude_desktop_bridge_at(&app, &cfg, &moved_exe).unwrap());
@@ -649,7 +649,7 @@ fn claude_desktop_path_refresh_handles_alias_and_version() {
 
 #[test]
 fn scan_mcp_populates_and_backfills_remote_headers() {
-    let dir = std::env::temp_dir().join(format!("providerdock-scan-hdrs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-scan-hdrs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -902,7 +902,7 @@ fn thinking_level_mappings_roundtrip_and_prune() {
 
 #[test]
 fn antigravity_config_projects_thinking_mappings() {
-    let dir = std::env::temp_dir().join(format!("providerdock-agy-mapping-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-agy-mapping-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".gemini/config")).unwrap();
     let _guard = TempHomeGuard::set(&dir);

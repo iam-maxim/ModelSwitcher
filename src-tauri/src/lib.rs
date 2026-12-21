@@ -101,7 +101,7 @@ fn spawn_signal_refresh_loop(app: tauri::AppHandle, state: App) {
     });
 }
 
-/// Headless `ProviderDock mcp-bridge` entrypoint. Must not initialize Tauri,
+/// Headless `ModelSwitcher mcp-bridge` entrypoint. Must not initialize Tauri,
 /// GUI, or SQLite.
 pub fn run_mcp_bridge_cli(args: Vec<String>) -> i32 {
     ops::mcp_bridge::run_cli(args)
@@ -109,7 +109,7 @@ pub fn run_mcp_bridge_cli(args: Vec<String>) -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    logger::info("providerdock.app", "Application starting");
+    logger::info("modelswitcher.app", "Application starting");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -198,7 +198,7 @@ pub fn run() {
                     let errs = ops::common::refresh_enabled_agent_configs(&token_refresh_state);
                     if !errs.is_empty() {
                         logger::warn(
-                            "providerdock.gateway",
+                            "modelswitcher.gateway",
                             &format!(
                                 "Initial gateway token agent refresh had errors: {}",
                                 errs.join("; ")

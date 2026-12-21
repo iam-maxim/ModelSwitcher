@@ -14,21 +14,21 @@ mod macos_bridge {
     use std::os::raw::c_char;
 
     unsafe extern "C" {
-        fn providerdock_sync_widget_state(json_ptr: *const c_char);
-        fn providerdock_start_widget_refresh_listener(cb: extern "C" fn());
+        fn modelswitcher_sync_widget_state(json_ptr: *const c_char);
+        fn modelswitcher_start_widget_refresh_listener(cb: extern "C" fn());
     }
 
     pub fn sync_json(json_str: &str) {
         if let Ok(c_str) = CString::new(json_str) {
             unsafe {
-                providerdock_sync_widget_state(c_str.as_ptr());
+                modelswitcher_sync_widget_state(c_str.as_ptr());
             }
         }
     }
 
     pub fn start_listener(cb: extern "C" fn()) {
         unsafe {
-            providerdock_start_widget_refresh_listener(cb);
+            modelswitcher_start_widget_refresh_listener(cb);
         }
     }
 }

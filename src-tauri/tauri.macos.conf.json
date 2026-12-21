@@ -3,7 +3,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ProviderDock",
+        "title": "ModelSwitcher",
         "width": 1080,
         "height": 700,
         "minWidth": 880,

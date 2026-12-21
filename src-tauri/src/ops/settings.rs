@@ -117,7 +117,7 @@ pub fn set_setting_value(app: &AppState, key: &str, value: &str) -> String {
             let port = gateway_port(app);
             if !app.gateway.start(port, app.clone(), app.models_dev.clone()) {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     &format!("回滚启动本地路由网关失败（端口 {}）", port),
                 );
             }
@@ -186,7 +186,7 @@ pub fn set_gateway_port(app: &AppState, port: u16) -> String {
                 .start(previous_port, app.clone(), app.models_dev.clone())
             {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     &format!("恢复原端口 {} 失败", previous_port),
                 );
             }
@@ -203,7 +203,7 @@ pub fn set_gateway_port(app: &AppState, port: u16) -> String {
                 .start(previous_port, app.clone(), app.models_dev.clone())
             {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     &format!("恢复原端口 {} 失败", previous_port),
                 );
             }

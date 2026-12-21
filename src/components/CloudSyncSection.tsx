@@ -62,7 +62,7 @@ const DEFAULT_DRAFT: FormDraft = {
   accessKeyId: "",
   secretAccessKey: "",
   endpoint: "",
-  rootDir: "providerdock-sync",
+  rootDir: "modelswitcher-sync",
 };
 
 function draftFromState(state: CloudSyncState): FormDraft {
@@ -79,7 +79,7 @@ function draftFromState(state: CloudSyncState): FormDraft {
     accessKeyId: state.config.s3.accessKeyId || "",
     secretAccessKey: "",
     endpoint: state.config.s3.endpoint || "",
-    rootDir: state.config.s3.rootDir || "providerdock-sync",
+    rootDir: state.config.s3.rootDir || "modelswitcher-sync",
   };
 }
 
@@ -223,7 +223,7 @@ export default function CloudSyncSection() {
         accessKeyId: draft.accessKeyId.trim(),
         secretAccessKey: secretTrimmed,
         endpoint: draft.endpoint.trim(),
-        rootDir: draft.rootDir.trim() || "providerdock-sync",
+        rootDir: draft.rootDir.trim() || "modelswitcher-sync",
       },
     };
   };
@@ -377,7 +377,7 @@ export default function CloudSyncSection() {
             <Input
               value={draft.bucket}
               onChange={(e) => patchDraft({ bucket: e.target.value })}
-              placeholder="如 providerdock-1253774131"
+              placeholder="如 modelswitcher-1253774131"
             />
           </FormRow>
 
@@ -412,7 +412,7 @@ export default function CloudSyncSection() {
             <Input
               value={draft.rootDir}
               onChange={(e) => patchDraft({ rootDir: e.target.value })}
-              placeholder="providerdock-sync"
+              placeholder="modelswitcher-sync"
             />
           </FormRow>
         </>
@@ -451,7 +451,7 @@ export default function CloudSyncSection() {
                     type="warning"
                     showIcon
                     title="未检测到本地 iCloud Drive 目录"
-                    description="请在系统设置中登录 Apple ID 并开启「iCloud 云盘（iCloud Drive）」后使用，启用后将在其中自动创建 ProviderDock 服务目录。"
+                    description="请在系统设置中登录 Apple ID 并开启「iCloud 云盘（iCloud Drive）」后使用，启用后将在其中自动创建 ModelSwitcher 服务目录。"
                   />
                 )}
               </Flex>

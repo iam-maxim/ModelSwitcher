@@ -5,18 +5,18 @@ import WidgetKit
 
 public final class SharedStore: @unchecked Sendable {
     public static let shared = SharedStore()
-    public static let appGroupID = "group.com.agent.provider.dock"
+    public static let appGroupID = "group.com.agent.model.switcher"
 
     private let accountsKey = "quota_widget_accounts_v1"
     private let snapshotsKey = "quota_widget_snapshots_v1"
-    private let providerDockStateKey = "providerdock_widget_state_v1"
+    private let modelSwitcherStateKey = "modelswitcher_widget_state_v1"
     private let refreshIntervalKey = "quota_widget_refresh_interval_v1"
     private let tokensDataKey = "quota_widget_tokens_enc_v1"
     private let masterKeyDefaultsKey = "quota_widget_vault_key_v1"
 
     private let lock = NSLock()
     private let defaults: UserDefaults? = UserDefaults(suiteName: SharedStore.appGroupID)
-    private let keychainService = "com.agent.provider.dock.widget-vault"
+    private let keychainService = "com.agent.model.switcher.widget-vault"
     private let keychainAccount = "master-key-v1"
 
     private init() {}
@@ -229,14 +229,14 @@ public final class SharedStore: @unchecked Sendable {
         setToken("", for: accountId)
     }
 
-    // MARK: - ProviderDock Synced State
+    // MARK: - ModelSwitcher Synced State
 
-    public func loadProviderDockState() -> (accounts: [AccountConfig], snapshots: [UUID: QuotaSnapshot], updatedAt: Date, floatVisible: Bool)? {
+    public func loadModelSwitcherState() -> (accounts: [AccountConfig], snapshots: [UUID: QuotaSnapshot], updatedAt: Date, floatVisible: Bool)? {
         lock.lock()
-        let raw = defaults?.string(forKey: providerDockStateKey)
+        let raw = defaults?.string(forKey: modelSwitcherStateKey)
         lock.unlock()
         guard let raw, let data = raw.data(using: .utf8),
-              let payload = try? JSONDecoder().decode(ProviderDockWidgetPayload.self, from: data) else {
+              let payload = try? JSONDecoder().decode(ModelSwitcherWidgetPayload.self, from: data) else {
             return nil
         }
 
@@ -395,26 +395,26 @@ public final class SharedStore: @unchecked Sendable {
     }
 }
 
-private struct ProviderDockWidgetPayload: Codable {
+private struct ModelSwitcherWidgetPayload: Codable {
     let updatedAtEpochMs: Int64
     let quotaDisplayMode: String
     let widgetBarWidthStyle: String?
     let floatVisible: Bool?  // New field: controls desktop widget visibility
-    let items: [ProviderDockWidgetItem]
+    let items: [ModelSwitcherWidgetItem]
 }
 
-private struct ProviderDockWidgetItem: Codable {
+private struct ModelSwitcherWidgetItem: Codable {
     let id: String
     let providerId: String
     let name: String
     let quotaMode: String
     let refreshIntervalMinutes: Int
     let balanceText: String
-    let windows: [ProviderDockWidgetWindow]
-    let cardMetrics: [ProviderDockWidgetMetric]
+    let windows: [ModelSwitcherWidgetWindow]
+    let cardMetrics: [ModelSwitcherWidgetMetric]
 }
 
-private struct ProviderDockWidgetWindow: Codable {
+private struct ModelSwitcherWidgetWindow: Codable {
     let label: String
     let remainingPercent: Int
     let resetText: String
@@ -422,7 +422,7 @@ private struct ProviderDockWidgetWindow: Codable {
     let resetAtMs: Int64?
 }
 
-private struct ProviderDockWidgetMetric: Codable {
+private struct ModelSwitcherWidgetMetric: Codable {
     let label: String
     let value: String
     let kind: String

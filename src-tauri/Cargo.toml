@@ -1,17 +1,14 @@
 [package]
-name = "providerdock"
+name = "modelswitcher"
 version = "0.6.0"
 description = "Unified desktop configuration, local routing gateway, and quota monitor for AI coding agents"
-authors = [
-  "0xec <xec@live.com>",
-  "Hsun Mah <maxun@live.cn>",
-]
+authors = ["Hsun Mah <maxun@live.cn>"]
 license = "GPL-3.0"
-repository = "https://github.com/0xec/ProviderDock"
+repository = "https://github.com/iam-maxim/ModelSwitcher"
 edition = "2021"
 
 [lib]
-name = "providerdock_lib"
+name = "modelswitcher_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

@@ -15,8 +15,8 @@ fn config_path() -> &'static str {
     "~/.grok/config.toml"
 }
 
-/// 删除 Grok Build 配置中 ProviderDock 托管的模型表：
-/// `[model.providerdock-*]` 与 `[models]`，其余内容（含注释）原样保留。
+/// 删除 Grok Build 配置中 ModelSwitcher 托管的模型表：
+/// `[model.modelswitcher-*]` 与 `[models]`，其余内容（含注释）原样保留。
 pub(crate) fn strip_grok_managed_models(text: &str) -> String {
     let Ok(mut doc) = text.parse::<DocumentMut>() else {
         return text.to_string();
@@ -26,7 +26,7 @@ pub(crate) fn strip_grok_managed_models(text: &str) -> String {
         let managed: Vec<String> = model_tbl
             .iter()
             .map(|(name, _)| name.to_string())
-            .filter(|name| name.starts_with("providerdock-"))
+            .filter(|name| name.starts_with("modelswitcher-"))
             .collect();
         for name in managed {
             removal.remove(model_tbl, &name);
@@ -52,7 +52,7 @@ fn build_grok_config(ctx: &PlanCtx<'_>) -> Result<String, String> {
     if let Some(model_tbl) = root.get_mut("model").and_then(|i| i.as_table_mut()) {
         let managed: Vec<String> = model_tbl
             .iter()
-            .filter(|(k, _)| k.starts_with("providerdock-"))
+            .filter(|(k, _)| k.starts_with("modelswitcher-"))
             .map(|(k, _)| k.to_string())
             .collect();
         for name in managed {
@@ -64,7 +64,7 @@ fn build_grok_config(ctx: &PlanCtx<'_>) -> Result<String, String> {
     let ordered = ctx.ordered();
     let exposed_map = ctx.exposed_model_map();
     for (i, b) in ordered.iter().enumerate() {
-        let name = format!("providerdock-{}-{}", i + 1, i + 1);
+        let name = format!("modelswitcher-{}-{}", i + 1, i + 1);
         let sub = ctx.find_sub(&b.sub_id);
         let spec = ctx.find_spec(&b.sub_id, &b.model_id);
         let mut table = Table::new();
@@ -128,7 +128,7 @@ fn build_grok_config(ctx: &PlanCtx<'_>) -> Result<String, String> {
             .iter()
             .position(|x| x.sub_id == default_model.sub_id && x.model_id == default_model.model_id)
             .unwrap_or(0);
-        let default_key = format!("providerdock-{}-{}", idx + 1, idx + 1);
+        let default_key = format!("modelswitcher-{}-{}", idx + 1, idx + 1);
         if root.get("models").is_none() {
             root.insert("models", Item::Table(Table::new()));
         }

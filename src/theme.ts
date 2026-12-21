@@ -43,14 +43,14 @@ export function successPill(dark: boolean) {
     : { background: "rgba(52, 199, 89, 0.12)", color: "#15803D" };
 }
 
-export const THEME_EVENT = "providerdock-theme";
+export const THEME_EVENT = "modelswitcher-theme";
 
 export function notifyThemeChanged() {
   window.dispatchEvent(new Event(THEME_EVENT));
   emit(THEME_EVENT).catch(() => {});
 }
 
-export const WIDGET_MODE_EVENT = "providerdock-widget-mode";
+export const WIDGET_MODE_EVENT = "modelswitcher-widget-mode";
 
 export function notifyWidgetModeChanged() {
   window.dispatchEvent(new Event(WIDGET_MODE_EVENT));

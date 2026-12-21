@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn temp_home(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "providerdock-zcode-{name}-{}-{}",
+        "modelswitcher-zcode-{name}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -132,28 +132,28 @@ fn harness_zcode_proxy_keeps_account_providers_and_credentials() {
     assert_eq!(value["schemaVersion"], 1);
     assert_eq!(rule(&value, "bigmodel"), &bigmodel);
     assert_eq!(
-        rule(&value, "providerdock")["config"]["api"]["type"],
+        rule(&value, "modelswitcher")["config"]["api"]["type"],
         "openai-chat-completions"
     );
-    assert!(rule(&value, "providerdock")["config"]["api"]
+    assert!(rule(&value, "modelswitcher")["config"]["api"]
         .get("baseURL")
         .is_none());
-    assert!(rule(&value, "providerdock")["config"]["api"]["baseUrl"]
+    assert!(rule(&value, "modelswitcher")["config"]["api"]["baseUrl"]
         .as_str()
         .unwrap()
         .ends_with("/route/zcode/v1"));
     assert_eq!(
-        rule(&value, "providerdock-responses")["config"]["api"]["type"],
+        rule(&value, "modelswitcher-responses")["config"]["api"]["type"],
         "openai-responses"
     );
-    let anth = rule(&value, "providerdock-anthropic")["config"]["api"]["baseUrl"]
+    let anth = rule(&value, "modelswitcher-anthropic")["config"]["api"]["baseUrl"]
         .as_str()
         .unwrap();
     assert_eq!(anth, "http://127.0.0.1:18080/route/zcode");
     assert!(!anth.ends_with("/v1"));
     assert_eq!(
         value["config"]["defaultModelSelection"]["providerId"],
-        "providerdock-anthropic"
+        "modelswitcher-anthropic"
     );
 
     let provider_bytes = std::fs::read(&provider).unwrap();
@@ -193,7 +193,7 @@ fn harness_zcode_proxy_keeps_account_providers_and_credentials() {
         .all(|rule| !rule["providerId"]
             .as_str()
             .unwrap_or("")
-            .starts_with("providerdock")));
+            .starts_with("modelswitcher")));
     assert_eq!(rule(&restored, "bigmodel"), &bigmodel);
     assert_eq!(
         restored["config"]["defaultModelSelection"]["providerId"],
@@ -212,7 +212,7 @@ fn harness_zcode_refuses_non_api_key_and_keeps_later_providers() {
     let _guard = TempHomeGuard::set(&dir);
     let provider = dir.join(".zcode/v2/provider_config.json");
     std::fs::create_dir_all(provider.parent().unwrap()).unwrap();
-    let original = r#"{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"providerdock","config":{"access":{"type":"oauth"}}}]}}}"#;
+    let original = r#"{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"modelswitcher","config":{"access":{"type":"oauth"}}}]}}}"#;
     std::fs::write(&provider, original).unwrap();
     let subs = vec![sub(
         "chat",
@@ -281,7 +281,7 @@ fn harness_zcode_refuses_non_api_key_and_keeps_later_providers() {
     ZcodeAgent.setup(&ctx).unwrap();
     let value: Value = serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
     assert!(rule(&value, "example")["config"]["access"]["apiKey"] == "user");
-    let ids = rule(&value, "providerdock")["config"]["personalModelIds"]
+    let ids = rule(&value, "modelswitcher")["config"]["personalModelIds"]
         .as_array()
         .unwrap();
     assert!(ids.iter().any(|id| id == "gpt-a"));

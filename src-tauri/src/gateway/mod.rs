@@ -113,12 +113,12 @@ impl Gateway {
         let (bind_tx, bind_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
         self.port.store(port, Ordering::SeqCst);
         crate::logger::info(
-            "providerdock.gateway",
+            "modelswitcher.gateway",
             &format!("Gateway starting on 127.0.0.1:{}", port),
         );
         let gw = self.clone();
         let spawn_res = std::thread::Builder::new()
-            .name("providerdock-gateway".into())
+            .name("modelswitcher-gateway".into())
             .spawn(move || {
                 let rt = match tokio::runtime::Builder::new_multi_thread()
                     .enable_all()
@@ -140,7 +140,7 @@ impl Gateway {
             Ok(h) => h,
             Err(e) => {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     &format!("Gateway failed to spawn thread: {e}"),
                 );
                 self.running.store(false, Ordering::SeqCst);
@@ -160,13 +160,13 @@ impl Gateway {
                 true
             }
             Ok(Err(e)) => {
-                crate::logger::warn("providerdock.gateway", &e);
+                crate::logger::warn("modelswitcher.gateway", &e);
                 self.running.store(false, Ordering::SeqCst);
                 let _ = handle.join();
                 false
             }
             Err(_) => {
-                crate::logger::warn("providerdock.gateway", "Gateway bind timed out");
+                crate::logger::warn("modelswitcher.gateway", "Gateway bind timed out");
                 let _ = tx.send(true);
                 self.running.store(false, Ordering::SeqCst);
                 let _ = handle.join();
@@ -180,7 +180,7 @@ impl Gateway {
         let old = self.server.lock().ok().and_then(|mut s| s.take());
         self.running.store(false, Ordering::SeqCst);
         if let Some(mut srv) = old {
-            crate::logger::info("providerdock.gateway", "Gateway stopping");
+            crate::logger::info("modelswitcher.gateway", "Gateway stopping");
             let _ = srv.shutdown.send(true);
             if let Some(handle) = srv.handle.take() {
                 let _ = handle.join();

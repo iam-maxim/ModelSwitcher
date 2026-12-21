@@ -14,14 +14,14 @@ pub struct CodexAgent;
 
 const CODEX_DEFAULT_BASE_INSTRUCTIONS: &str = "You are Codex, an agent that works alongside the user in their workspace. Collaborate with the user until their goal is completely handled. Inspect files before changing them, prefer targeted patches, verify your work by running commands, and keep responses concise.";
 
-/// Fresh-install restore: remove ProviderDock-written Codex sections with toml_edit.
+/// Fresh-install restore: remove ModelSwitcher-written Codex sections with toml_edit.
 pub(crate) fn strip_codex_managed_config_keys(text: &str, managed_keys: &[String]) -> String {
     let Ok(mut doc) = text.parse::<DocumentMut>() else {
         return text.to_string();
     };
     let mut keys: Vec<&str> = managed_keys.iter().map(String::as_str).collect();
-    if !keys.contains(&"providerdock") {
-        keys.push("providerdock");
+    if !keys.contains(&"modelswitcher") {
+        keys.push("modelswitcher");
     }
     let mut removal = ManagedTableRemoval::default();
     if let Some(providers) = doc
@@ -86,7 +86,7 @@ fn build_codex_config_from_with_managed(
 ) -> Result<String, String> {
     let plan = ctx.plan;
     let provider_key = if plan.route_mode == "proxy" {
-        "providerdock".to_string()
+        "modelswitcher".to_string()
     } else if plan.default_binding.sub_id.is_empty() {
         "custom".to_string()
     } else {
@@ -112,13 +112,13 @@ fn build_codex_config_from_with_managed(
         .and_then(|i| i.as_table_mut())
     {
         providers.remove(&provider_key);
-        providers.remove("providerdock");
+        providers.remove("modelswitcher");
         for key in previous_managed {
             providers.remove(key.as_str());
         }
     }
 
-    let catalog = expand_home("~/.codex/providerdock-model-catalog.json")
+    let catalog = expand_home("~/.codex/modelswitcher-model-catalog.json")
         .to_string_lossy()
         .to_string();
     let exposed_map = ctx.exposed_model_map();
@@ -143,7 +143,7 @@ fn build_codex_config_from_with_managed(
     let def_sub = ctx.find_sub(&plan.default_binding.sub_id);
     let mut provider = Table::new();
     if plan.route_mode == "proxy" {
-        provider.insert("name", toml_edit::value("ProviderDock Gateway"));
+        provider.insert("name", toml_edit::value("ModelSwitcher Gateway"));
         provider.insert(
             "base_url",
             toml_edit::value(format!(
@@ -195,7 +195,7 @@ pub(crate) fn reset_codex_in(codex_dir: &Path, backup_root: &Path) -> Result<Str
     if cfg.is_file() {
         atomic_replace(&cfg, "")?;
     }
-    remove_file_if_exists(&codex_dir.join("providerdock-model-catalog.json"))?;
+    remove_file_if_exists(&codex_dir.join("modelswitcher-model-catalog.json"))?;
 
     let auth_path = codex_dir.join("auth.json");
     if auth_path.is_file() {
@@ -355,7 +355,7 @@ impl Agent for CodexAgent {
         });
         atomic_write(
             &format!("{}_catalog", plan.agent_id),
-            "~/.codex/providerdock-model-catalog.json",
+            "~/.codex/modelswitcher-model-catalog.json",
             &json_pretty(&catalog),
         )?;
 
@@ -374,11 +374,11 @@ impl Agent for CodexAgent {
             }
         }
         let provider_key = if plan.route_mode == "proxy" {
-            "providerdock".to_string()
+            "modelswitcher".to_string()
         } else if !plan.default_binding.sub_id.is_empty() {
             plan.default_binding.sub_id.clone()
         } else {
-            "providerdock".to_string()
+            "modelswitcher".to_string()
         };
         let previous = read_managed_provider_keys(&plan.agent_id);
         let content = read_codex_config_with_managed(ctx, &previous)?;
@@ -391,7 +391,7 @@ impl Agent for CodexAgent {
     }
 
     fn restore(&self) -> Result<(), String> {
-        restore_backup_if_exists("codex_catalog", "~/.codex/providerdock-model-catalog.json")?;
+        restore_backup_if_exists("codex_catalog", "~/.codex/modelswitcher-model-catalog.json")?;
         let auth_real = expand_home("~/.codex/auth.json");
         if backup_file_path("codex_auth", &auth_real).exists() {
             restore_backup_if_exists("codex_auth", "~/.codex/auth.json")?;

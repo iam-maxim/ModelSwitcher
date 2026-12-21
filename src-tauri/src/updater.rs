@@ -4,8 +4,8 @@ use std::time::Duration;
 use tauri::Emitter;
 use tauri::Manager;
 
-const REPO_OWNER: &str = "0xec";
-const REPO_NAME: &str = "ProviderDock";
+const REPO_OWNER: &str = "iam-maxim";
+const REPO_NAME: &str = "ModelSwitcher";
 const MAX_FEED_BYTES: usize = 1024 * 1024;
 
 fn shared_updater_client() -> &'static reqwest::Client {
@@ -162,7 +162,7 @@ pub async fn check_latest_version(current_version: &str) -> Option<UpdateInfo> {
 
     let mut resp = shared_updater_client()
         .get(&url)
-        .header("User-Agent", "ProviderDock")
+        .header("User-Agent", "ModelSwitcher")
         .send()
         .await
         .ok()?;
@@ -230,19 +230,19 @@ mod tests {
   <entry>
     <id>tag:github.com,2008:Repository/1487341769/v0.5.0</id>
     <updated>2026-12-16T14:49:53Z</updated>
-    <link rel="alternate" type="text/html" href="https://github.com/0xec/ProviderDock/releases/tag/v0.5.0"/>
+    <link rel="alternate" type="text/html" href="https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.5.0"/>
     <title>v0.5.0</title>
     <content type="html">&lt;h3&gt;Notes&lt;/h3&gt;</content>
   </entry>
   <entry>
     <id>tag:github.com,2008:Repository/1487341769/v0.4.0</id>
-    <link rel="alternate" type="text/html" href="https://github.com/0xec/ProviderDock/releases/tag/v0.4.0"/>
+    <link rel="alternate" type="text/html" href="https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.4.0"/>
     <title>v0.4.0</title>
   </entry>
 </feed>"#;
         let (tag, url) = parse_latest_release(xml).expect("parse");
         assert_eq!(tag, "v0.5.0");
-        assert_eq!(url, "https://github.com/0xec/ProviderDock/releases/tag/v0.5.0");
+        assert_eq!(url, "https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.5.0");
     }
 
     #[test]
@@ -258,15 +258,15 @@ mod tests {
     fn extracts_tag_from_link_and_compares_prereleases() {
         let xml = r#"<feed>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/0xec/ProviderDock/releases/tag/v0.6.0-beta.1"/>
-    <title>ProviderDock Spring Release</title>
+    <link rel="alternate" type="text/html" href="https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.6.0-beta.1"/>
+    <title>ModelSwitcher Spring Release</title>
   </entry>
 </feed>"#;
         let (tag, url) = parse_latest_release(xml).expect("parse");
         assert_eq!(tag, "v0.6.0-beta.1");
         assert_eq!(
             url,
-            "https://github.com/0xec/ProviderDock/releases/tag/v0.6.0-beta.1"
+            "https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.6.0-beta.1"
         );
         assert!(is_newer("v0.6.0-beta.1", "0.5.0"));
         assert!(is_newer("v0.6.0-beta.2", "0.6.0-beta.1"));
@@ -274,11 +274,11 @@ mod tests {
         assert!(is_newer("v0.6.0", "0.6.0-beta.1"));
         assert!(!is_newer("v0.6.0-beta.1", "0.6.0"));
         assert!(is_valid_release_url(
-            "https://github.com/0xec/ProviderDock/releases/tag/v0.6.0"
+            "https://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.6.0"
         ));
         assert!(!is_valid_release_url("https://evil.example/releases/tag/v0.6.0"));
         assert!(!is_valid_release_url(
-            "http://github.com/0xec/ProviderDock/releases/tag/v0.6.0"
+            "http://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.6.0"
         ));
     }
 }

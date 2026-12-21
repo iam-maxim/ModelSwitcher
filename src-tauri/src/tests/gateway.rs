@@ -1369,7 +1369,7 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         ..Default::default()
     };
 
-    // 7 个绑定使 OpenCode Go / glm-5.3 处于索引 6 -> 别名 claude-sonnet-5-5-providerdock-6
+    // 7 个绑定使 OpenCode Go / glm-5.3 处于索引 6 -> 别名 claude-sonnet-5-5-modelswitcher-6
     let plan = AgentConfigPlan {
         agent_id: "claude-desktop".into(),
         enabled: true,
@@ -1396,7 +1396,7 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
 
     // 1. 模拟 Claude Desktop 切换模型时的 set_model 校验探测（max_tokens=1, stream=false, content-block 数组 + system 计费头）
     let probe_body = json!({
-        "model": "claude-sonnet-5-5-providerdock-6",
+        "model": "claude-sonnet-5-5-modelswitcher-6",
         "max_tokens": 1,
         "stream": false,
         "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.345"}],

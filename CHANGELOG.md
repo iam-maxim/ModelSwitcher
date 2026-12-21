@@ -125,7 +125,7 @@
   - 统一用量分析中的来源字段与错误状态判断
 
 ### 文档与维护
-- 更新 README 中 ProviderDock 数据目录、MCP 配置能力、用量分析来源说明与下载平台说明
+- 更新 README 中 ModelSwitcher 数据目录、MCP 配置能力、用量分析来源说明与下载平台说明
 - 同步 Cargo.lock 版本号至 0.4.0
 - 清理 clippy、TypeScript 与构建警告，保持发布前无警告状态
 

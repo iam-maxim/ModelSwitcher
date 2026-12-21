@@ -283,7 +283,7 @@ mod tests {
                 access_key_id: "AKID".into(),
                 secret_access_key: "SECRET".into(),
                 endpoint: String::new(),
-                root_dir: "providerdock-sync".into(),
+                root_dir: "modelswitcher-sync".into(),
             },
         }
     }

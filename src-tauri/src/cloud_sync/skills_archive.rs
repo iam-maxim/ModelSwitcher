@@ -100,7 +100,7 @@ fn should_skip_entry(name: &str) -> bool {
 }
 
 fn sanitize_skill_meta(name: &str, bytes: &[u8]) -> Vec<u8> {
-    if name != ".providerdock-meta.json" {
+    if name != ".modelswitcher-meta.json" {
         return bytes.to_vec();
     }
     if let Ok(mut val) = serde_json::from_slice::<Value>(bytes) {
@@ -208,7 +208,7 @@ fn collect_skill_files(
             // uploaded: otherwise every device's restore would reject the archive.
             if let Err(e) = validate_rel_path(&rel) {
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!("跳过无法云同步的文件 {}: {}", path.display(), e),
                 );
                 continue;
@@ -233,7 +233,7 @@ fn collect_skill_files(
     Ok(())
 }
 
-/// 将 `~/.providerdock/skills` 打包为确定性顺序的 gzip+base64 字符串。
+/// 将 `~/.modelswitcher/skills` 打包为确定性顺序的 gzip+base64 字符串。
 pub fn pack_central_skills(central_dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     let mut total_bytes = 0usize;
@@ -263,7 +263,7 @@ pub fn pack_central_skills(central_dir: &Path) -> Result<String, String> {
                 .unwrap_or_default();
             if let Err(e) = crate::skills::validate_skill_id(&skill_id) {
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!("跳过目录名不合法的 Skill {}: {}", skill_id, e),
                 );
                 continue;
@@ -603,7 +603,7 @@ mod tests {
         fs::create_dir_all(src_dir.join("beta")).unwrap();
         fs::write(src_dir.join("alpha/SKILL.md"), "---\nname: Alpha\n---\n").unwrap();
         fs::write(
-            src_dir.join("alpha/.providerdock-meta.json"),
+            src_dir.join("alpha/.modelswitcher-meta.json"),
             r#"{"source":"owner/repo","repoDir":"/Users/secret/local/repo"}"#,
         )
         .unwrap();
@@ -627,7 +627,7 @@ mod tests {
         assert!(!dst_dir.join("stale-skill").exists());
 
         let meta: Value = serde_json::from_str(
-            &fs::read_to_string(dst_dir.join("alpha/.providerdock-meta.json")).unwrap(),
+            &fs::read_to_string(dst_dir.join("alpha/.modelswitcher-meta.json")).unwrap(),
         )
         .unwrap();
         assert!(meta.get("repoDir").is_none());

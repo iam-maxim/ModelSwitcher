@@ -174,7 +174,7 @@ pub(super) fn record_usage(
         usage.output_tokens,
         route.model_spec.context_limit_k,
     ) {
-        crate::logger::info("providerdock.gateway", &format!("Context: {}", report));
+        crate::logger::info("modelswitcher.gateway", &format!("Context: {}", report));
     }
 
     if usage.input_tokens > 0 || usage.output_tokens > 0 || !model_id.is_empty() || is_http_error {
@@ -215,7 +215,7 @@ pub(super) fn record_usage(
         app.record_usage(entry);
     }
     crate::logger::info(
-        "providerdock.gateway",
+        "modelswitcher.gateway",
         &format!(
             "Completed: agent={} model={} httpStatus={} totalMs={} ttftMs={} in={} out={} reasoning={} cacheRead={} error={}",
             route.agent_id,

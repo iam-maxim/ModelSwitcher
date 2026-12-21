@@ -20,7 +20,7 @@ async fn stdio_probe_succeeds_with_initialize_and_skips_noise() {
 #[tokio::test]
 async fn stdio_probe_reports_missing_executable_and_early_exit() {
     let missing = json!({
-        "transport": "providerdock-definitely-missing-mcp-bin-xyz --stdio"
+        "transport": "modelswitcher-definitely-missing-mcp-bin-xyz --stdio"
     });
     let r1 = probe_mcp_server_with_timeout(&missing, Duration::from_secs(3)).await;
     assert!(!r1.ok);

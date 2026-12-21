@@ -22,7 +22,7 @@ pub async fn search_skills_sh(query: &str) -> Result<Vec<Value>, String> {
     let mut resp = shared_skills_client()
         .get("https://skills.sh/api/search")
         .query(&[("q", query.trim()), ("limit", "25")])
-        .header("User-Agent", "providerdock/0.1")
+        .header("User-Agent", "modelswitcher/0.1")
         .send()
         .await
         .map_err(|e| e.without_url().to_string())?;

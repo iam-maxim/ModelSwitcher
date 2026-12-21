@@ -51,7 +51,7 @@ pub(super) fn resolve_mapped_option(
             .map(str::to_string);
     }
     crate::logger::info(
-        "providerdock.gateway",
+        "modelswitcher.gateway",
         &format!(
             "思考档位映射: agent={} binding={} tier={}->{}",
             route.agent_id, binding_key, tier_id, mapped
@@ -190,7 +190,7 @@ pub(super) fn apply_passthrough_thinking_override(
                 .is_some_and(|t| t == "any" || t == "tool");
             if forced_tool && mapped_option_id != "none" {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     "Thinking mapping skipped: Anthropic forbids forced tool_choice with thinking",
                 );
                 return false;

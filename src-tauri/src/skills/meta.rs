@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
 fn meta_path(dir: &Path) -> PathBuf {
-    dir.join(".providerdock-meta.json")
+    dir.join(".modelswitcher-meta.json")
 }
 
 pub(super) fn read_meta(dir: &Path) -> Value {

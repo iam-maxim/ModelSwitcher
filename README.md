@@ -1,14 +1,14 @@
-# ProviderDock
+# ModelSwitcher
 
-[![Release](https://img.shields.io/github/v/release/0xec/ProviderDock)](https://github.com/0xec/ProviderDock/releases)
+[![Release](https://img.shields.io/github/v/release/iam-maxim/ModelSwitcher)](https://github.com/iam-maxim/ModelSwitcher/releases)
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Build](https://github.com/0xec/ProviderDock/actions/workflows/build.yml/badge.svg)](https://github.com/0xec/ProviderDock/actions/workflows/build.yml)
+[![Build](https://github.com/iam-maxim/ModelSwitcher/actions/workflows/build.yml/badge.svg)](https://github.com/iam-maxim/ModelSwitcher/actions/workflows/build.yml)
 
 **[简体中文](#简体中文) | [English](#english)**
 
-桌面应用的统一配置管理平台——一处管理多个 AI 编程 Agent 的模型来源、MCP 服务器、Skills，以及实时本地路由与配额监控。无需各 Agent 应用单独配置，ProviderDock 集中 OpenCode、Claude Code、Codex、omp、Pi (Pi Desktop)、Antigravity 的模型请求，统一管理订阅账号、MCP 工具和技能库。
+桌面应用的统一配置管理平台——一处管理多个 AI 编程 Agent 的模型来源、MCP 服务器、Skills，以及实时本地路由与配额监控。无需各 Agent 应用单独配置，ModelSwitcher 集中 OpenCode、Claude Code、Codex、omp、Pi (Pi Desktop)、Antigravity 的模型请求，统一管理订阅账号、MCP 工具和技能库。
 
-ProviderDock 基于 Tauri 构建，所有数据保存在 `~/.providerdock` 目录。
+ModelSwitcher 基于 Tauri 构建，所有数据保存在 `~/.modelswitcher` 目录。
 
 ## 界面预览 | Screenshots
 
@@ -55,7 +55,7 @@ ProviderDock 基于 Tauri 构建，所有数据保存在 `~/.providerdock` 目�
 
 OpenCode Zen、DeepSeek、阶跃星辰 StepFun、Command Code、Grok (xAI)、智谱 GLM、MiniMax、小米 MiMo、自定义 Provider。
 
-还可以把 Provider 插件 JSON 放入 `~/.providerdock/plugins/providers/` 来扩展自定义服务商。
+还可以把 Provider 插件 JSON 放入 `~/.modelswitcher/plugins/providers/` 来扩展自定义服务商。
 
 ### 工作原理
 
@@ -63,7 +63,7 @@ OpenCode Zen、DeepSeek、阶跃星辰 StepFun、Command Code、Grok (xAI)、智
    OpenCode / Claude Code / Codex / omp / Pi / ...
                 │  OpenAI 或 Anthropic 协议请求
                 ▼
-   ProviderDock 本地网关  127.0.0.1:18080
+   ModelSwitcher 本地网关  127.0.0.1:18080
                 │  按 Agent 的模型绑定顺序解析
                 ▼
    订阅账号 A（OpenCode Zen） → 上游
@@ -73,7 +73,7 @@ OpenCode Zen、DeepSeek、阶跃星辰 StepFun、Command Code、Grok (xAI)、智
 
 每个 Agent 有两种接入方式：
 
-- **本地路由**：Agent 的 base URL 指向本机网关，由 ProviderDock 负责选择订阅、协议转换、计量与日志；调整模型绑定顺序后无需改动 Agent 配置。
+- **本地路由**：Agent 的 base URL 指向本机网关，由 ModelSwitcher 负责选择订阅、协议转换、计量与日志；调整模型绑定顺序后无需改动 Agent 配置。
 - **直写配置**：把所选订阅的端点、密钥与模型直接写进 Agent 配置文件，不经过网关。
 
 ### 技术栈
@@ -84,7 +84,7 @@ OpenCode Zen、DeepSeek、阶跃星辰 StepFun、Command Code、Grok (xAI)、智
 
 ### 下载预构建版本
 
-从 [GitHub Releases](https://github.com/0xec/ProviderDock/releases) 下载：
+从 [GitHub Releases](https://github.com/iam-maxim/ModelSwitcher/releases) 下载：
 
 - macOS Apple Silicon：`.dmg`
 - Windows x64：`.msi` 安装包或 portable `.zip`
@@ -131,7 +131,7 @@ bun run dev
 
 ### 数据与隐私
 
-应用数据都保存在本机 `~/.providerdock/` 目录：
+应用数据都保存在本机 `~/.modelswitcher/` 目录：
 
 | 路径 | 说明 |
 | --- | --- |
@@ -143,7 +143,7 @@ bun run dev
 | `logs/app.log` | 运行日志 |
 | `models_dev_cache.json` | models.dev 模型参数缓存 |
 
-- API Key 在 ProviderDock 数据库中使用本机生成的主密钥加密。发起推理或刷新额度时，密钥会发送给该订阅配置的上游服务商；「直写配置」模式也会把密钥写入对应 Agent 的配置文件。
+- API Key 在 ModelSwitcher 数据库中使用本机生成的主密钥加密。发起推理或刷新额度时，密钥会发送给该订阅配置的上游服务商；「直写配置」模式也会把密钥写入对应 Agent 的配置文件。
 - 网关仅监听 `127.0.0.1`，不对外网开放。
 - 同步配置前会先备份 Agent 原配置文件，之后可随时恢复。
 - 应用本身不收集遥测数据。联网请求用于模型推理转发、额度查询、模型目录与 models.dev 元数据同步，以及搜索或安装 skills.sh 技能。
@@ -193,9 +193,9 @@ src-tauri/              Rust 后端
 
 **[简体中文](#简体中文) | [English](#english)**
 
-Desktop application for unified configuration—manage model sources, MCP servers, and skills for multiple AI coding agents in one place, with real-time local routing and quota monitoring. Instead of configuring each agent individually, ProviderDock centralizes requests from OpenCode, Claude Code, Codex, omp, Pi (Pi Desktop), and Antigravity, while letting you manage subscriptions, MCP tools, and skill libraries together.
+Desktop application for unified configuration—manage model sources, MCP servers, and skills for multiple AI coding agents in one place, with real-time local routing and quota monitoring. Instead of configuring each agent individually, ModelSwitcher centralizes requests from OpenCode, Claude Code, Codex, omp, Pi (Pi Desktop), and Antigravity, while letting you manage subscriptions, MCP tools, and skill libraries together.
 
-ProviderDock is built with Tauri. All data is stored locally in `~/.providerdock`.
+ModelSwitcher is built with Tauri. All data is stored locally in `~/.modelswitcher`.
 
 ### Features
 
@@ -224,7 +224,7 @@ ProviderDock is built with Tauri. All data is stored locally in `~/.providerdock
 
 OpenCode Zen, DeepSeek, StepFun, Command Code, Grok (xAI), Zhipu GLM, MiniMax, Xiaomi MiMo, and Custom Provider.
 
-You can also add your own providers by dropping provider plugin JSON files into `~/.providerdock/plugins/providers/`.
+You can also add your own providers by dropping provider plugin JSON files into `~/.modelswitcher/plugins/providers/`.
 
 ### How it works
 
@@ -232,7 +232,7 @@ You can also add your own providers by dropping provider plugin JSON files into 
    OpenCode / Claude Code / Codex / omp / Pi / ...
                 │  OpenAI or Anthropic protocol requests
                 ▼
-   ProviderDock local gateway  127.0.0.1:18080
+   ModelSwitcher local gateway  127.0.0.1:18080
                 │  resolved by the agent's model binding order
                 ▼
    Subscription A (OpenCode Zen) → upstream
@@ -242,7 +242,7 @@ You can also add your own providers by dropping provider plugin JSON files into 
 
 Each agent supports two connection modes:
 
-- **Local routing**: point the agent's base URL at the local gateway. ProviderDock handles subscription selection, protocol translation, metering, and logging; changing model binding order takes effect without touching the agent config.
+- **Local routing**: point the agent's base URL at the local gateway. ModelSwitcher handles subscription selection, protocol translation, metering, and logging; changing model binding order takes effect without touching the agent config.
 - **Direct config**: write the selected subscription's endpoint, key, and models directly into the agent's config file, bypassing the gateway.
 
 ### Tech stack
@@ -253,7 +253,7 @@ Each agent supports two connection modes:
 
 ### Prebuilt downloads
 
-Download from [GitHub Releases](https://github.com/0xec/ProviderDock/releases):
+Download from [GitHub Releases](https://github.com/iam-maxim/ModelSwitcher/releases):
 
 - macOS Apple Silicon: `.dmg`
 - Windows x64: `.msi` installer or portable `.zip`
@@ -300,7 +300,7 @@ npm works too: `npm install`, `npm run tauri dev`, `npm run tauri build`.
 
 ### Data and privacy
 
-Application data is stored locally under `~/.providerdock/`:
+Application data is stored locally under `~/.modelswitcher/`:
 
 | Path | Description |
 | --- | --- |
@@ -312,7 +312,7 @@ Application data is stored locally under `~/.providerdock/`:
 | `logs/app.log` | Application log |
 | `models_dev_cache.json` | Cached model metadata from models.dev |
 
-- API keys are encrypted with the locally generated master key in ProviderDock's database. Inference and quota requests send the key to the configured upstream provider; **Direct config** mode also writes it into the corresponding agent's config file.
+- API keys are encrypted with the locally generated master key in ModelSwitcher's database. Inference and quota requests send the key to the configured upstream provider; **Direct config** mode also writes it into the corresponding agent's config file.
 - The gateway listens on `127.0.0.1` only and is not exposed to the network.
 - Agent config files are backed up before every sync and can be restored at any time.
 - The app collects no telemetry. Network requests are used for inference forwarding, quota checks, model catalogs and models.dev metadata, and searching or installing skills from skills.sh.

@@ -22,7 +22,7 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://github.com/0xec/ProviderDock/releases/*" }
+        { "url": "https://github.com/iam-maxim/ModelSwitcher/releases/*" }
       ]
     }
   ]

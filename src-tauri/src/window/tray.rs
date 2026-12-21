@@ -54,19 +54,19 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let builder = {
         let icon = Image::new(include_bytes!("../../icons/tray-macos.rgba"), 44, 44);
-        TrayIconBuilder::with_id("providerdock-tray").icon_templated(icon)
+        TrayIconBuilder::with_id("modelswitcher-tray").icon_templated(icon)
     };
     #[cfg(not(target_os = "macos"))]
     let builder = {
         let icon = Image::new(include_bytes!("../../icons/tray.rgba"), 64, 64);
-        TrayIconBuilder::with_id("providerdock-tray").icon(icon)
+        TrayIconBuilder::with_id("modelswitcher-tray").icon(icon)
     };
 
     let builder = builder
         .menu(&menu)
         // On Windows the menu lives on the right click; the left click opens the main window.
         .show_menu_on_left_click(!cfg!(windows))
-        .tooltip("ProviderDock")
+        .tooltip("ModelSwitcher")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_open" => show_main_window(app),
             "tray_float_toggle" => toggle_float_window(app),

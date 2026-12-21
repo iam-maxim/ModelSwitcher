@@ -738,7 +738,7 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
               </Space>
             </SettingRow>
             <SettingRow label="Provider 插件目录">
-              <Text code>~/.providerdock/plugins/providers/</Text>
+              <Text code>~/.modelswitcher/plugins/providers/</Text>
             </SettingRow>
             <SettingRow label="Skills 目录">
               <Text code>{settings.centralSkillsDir}</Text>

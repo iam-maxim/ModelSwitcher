@@ -3,7 +3,7 @@ use super::fs_ops::create_dir_junction;
 #[test]
 fn create_dir_junction_links_target() {
     let root = std::env::temp_dir().join(format!(
-        "providerdock-junction-{}-{}",
+        "modelswitcher-junction-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -114,7 +114,7 @@ pub(super) async fn prepare(
         remote_image::find_empty_image_parts(&out_body, &mut empty);
         if !empty.is_empty() {
             crate::logger::warn(
-                "providerdock.gateway",
+                "modelswitcher.gateway",
                 &format!(
                     "Request carries image parts with no payload: {}",
                     empty.join("; ")
@@ -124,7 +124,7 @@ pub(super) async fn prepare(
     }
     if img_report.inlined > 0 {
         crate::logger::info(
-            "providerdock.gateway",
+            "modelswitcher.gateway",
             &format!(
                 "Inlined {} remote image(s) as base64 before forwarding",
                 img_report.inlined
@@ -133,7 +133,7 @@ pub(super) async fn prepare(
     }
     for why in &img_report.unresolved {
         crate::logger::warn(
-            "providerdock.gateway",
+            "modelswitcher.gateway",
             &format!("Could not inline remote image: {why}"),
         );
     }

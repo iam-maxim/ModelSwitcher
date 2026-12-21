@@ -114,7 +114,7 @@ pub(crate) fn build_mcp_block_yaml(servers: &[Value]) -> String {
         }
 
         let row = Mapping::new();
-        row.set("id", format!("providerdock-mcp-{}", server_name));
+        row.set("id", format!("modelswitcher-mcp-{}", server_name));
         row.set("name", "@deepseek-ai/dsh-mcp-client");
         row.set("config", cfg);
         rows.push(row);

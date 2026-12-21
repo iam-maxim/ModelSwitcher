@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use self::credentials::{
-    restore_credentials_backup, strip_providerdock_credentials, update_credentials_yaml,
+    restore_credentials_backup, strip_modelswitcher_credentials, update_credentials_yaml,
     write_atomic_owner_only, BACKUP_KEY_CREDS,
 };
 #[cfg(test)]
@@ -124,7 +124,7 @@ pub(crate) fn restore_dsh_at(home: &Path, backup_root: &Path) -> Result<(), Stri
 
     let creds_path = home.join(".credentials.yaml");
     if !restore_credentials_backup(backup_root, &creds_path)? {
-        strip_providerdock_credentials(&creds_path)?;
+        strip_modelswitcher_credentials(&creds_path)?;
     }
 
     let patch_path = home.join("cordis.patch.yml");
@@ -148,7 +148,7 @@ pub(crate) fn reset_dsh_in(home: &Path, backup_root: &Path) -> Result<String, St
 
     let creds_path = home.join(".credentials.yaml");
     if creds_path.is_file() {
-        strip_providerdock_credentials(&creds_path)?;
+        strip_modelswitcher_credentials(&creds_path)?;
     }
 
     let profiles_dir = home.join("profiles");

@@ -19,7 +19,7 @@ pub fn spawn_background_loops(state: AppState) {
             }
             if let Err(e) = download_now(&pull_state, true).await {
                 crate::logger::warn(
-                    "providerdock.sync",
+                    "modelswitcher.sync",
                     &format!("启动定时云同步检查失败: {}", e),
                 );
             }
@@ -35,11 +35,11 @@ pub fn spawn_background_loops(state: AppState) {
                 _ = tokio::time::sleep(std::time::Duration::from_secs(interval)) => {
                     match download_now(&pull_state, true).await {
                         Ok(DownloadOutcome::Applied { .. }) => {
-                            crate::logger::info("providerdock.sync", "定时云同步已拉取并应用最新备份");
+                            crate::logger::info("modelswitcher.sync", "定时云同步已拉取并应用最新备份");
                         }
                         Ok(DownloadOutcome::UpToDate | DownloadOutcome::NoRemoteBackup) => {}
                         Err(e) => {
-                            crate::logger::warn("providerdock.sync", &format!("定时云同步拉取失败: {}", e));
+                            crate::logger::warn("modelswitcher.sync", &format!("定时云同步拉取失败: {}", e));
                         }
                     }
                 }
@@ -64,7 +64,7 @@ pub fn spawn_background_loops(state: AppState) {
                 continue;
             }
             if let Err(e) = upload_now(&upload_state, true).await {
-                crate::logger::warn("providerdock.sync", &format!("自动上传云同步失败: {}", e));
+                crate::logger::warn("modelswitcher.sync", &format!("自动上传云同步失败: {}", e));
             }
         }
     });

@@ -273,7 +273,7 @@ mod tests {
     fn empty_tools_or_null_tools_are_still_treated_as_toolless() {
         for tools_val in [json!([]), json!(null)] {
             let body = json!({
-                "model": "claude-sonnet-4-5-providerdock-6",
+                "model": "claude-sonnet-4-5-modelswitcher-6",
                 "max_tokens": 1,
                 "tools": tools_val,
                 "messages": [{"role": "user", "content": "quota"}]
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn claude_code_set_model_probe_shapes_are_availability_checks() {
         let str_probe = json!({
-            "model": "claude-sonnet-4-5-providerdock-6",
+            "model": "claude-sonnet-4-5-modelswitcher-6",
             "max_tokens": 1,
             "stream": false,
             "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.345"}],
@@ -343,7 +343,7 @@ mod tests {
         );
 
         let block_probe = json!({
-            "model": "claude-sonnet-4-5-providerdock-6",
+            "model": "claude-sonnet-4-5-modelswitcher-6",
             "max_tokens": 1.0,
             "stream": false,
             "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.345"}],
@@ -397,7 +397,7 @@ mod tests {
     fn small_budget_2_to_5_short_probe_is_availability_check_even_streaming() {
         for stream in [false, true] {
             let body = json!({
-                "model": "claude-sonnet-4-5-providerdock-6",
+                "model": "claude-sonnet-4-5-modelswitcher-6",
                 "max_tokens": 3,
                 "stream": stream,
                 "messages": [{"role": "user", "content": "ping"}]

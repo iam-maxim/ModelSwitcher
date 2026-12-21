@@ -20,9 +20,9 @@ fn is_valid_env_key(key: &str) -> bool {
 }
 
 /// Keys that would let an ENV entry load code, redirect process loading, or
-/// hijack ProviderDock-managed endpoints/credentials in the agent without an
+/// hijack ModelSwitcher-managed endpoints/credentials in the agent without an
 /// explicit user action. Cloud-synced payloads are untrusted input, so the
-/// managed prefixes (`ANTHROPIC_*`, `OPENAI_*`, `PROVIDERDOCK_*`, proxy
+/// managed prefixes (`ANTHROPIC_*`, `OPENAI_*`, `MODELSWITCHER_*`, proxy
 /// variables, ...) must never be writable from custom ENV.
 pub(crate) fn is_forbidden_env_key(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
@@ -40,7 +40,7 @@ pub(crate) fn is_forbidden_env_key(key: &str) -> bool {
             || upper.ends_with("ACCESS_TOKEN")
             || upper.ends_with("OAUTH_TOKEN"));
     upper.starts_with("DYLD_")
-        || upper.starts_with("PROVIDERDOCK_")
+        || upper.starts_with("MODELSWITCHER_")
         || upper.starts_with("LD_")
         || upper.starts_with("BASH_FUNC_")
         || endpoint_or_secret_override
@@ -196,7 +196,7 @@ mod tests {
             "ANTHROPIC_API_KEY",
             "OPENAI_BASE_URL",
             "OPENAI_API_KEY",
-            "PROVIDERDOCK_GATEWAY_API_KEY",
+            "MODELSWITCHER_GATEWAY_API_KEY",
             "CLAUDE_CONFIG_DIR",
             "HTTPS_PROXY",
             "NODE_PATH",

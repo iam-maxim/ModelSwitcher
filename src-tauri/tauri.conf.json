@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ProviderDock",
+  "productName": "ModelSwitcher",
   "version": "0.6.0",
-  "identifier": "com.agent.provider.dock",
+  "identifier": "com.agent.model.switcher",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ProviderDock",
+        "title": "ModelSwitcher",
         "width": 1080,
         "height": 700,
         "minWidth": 880,

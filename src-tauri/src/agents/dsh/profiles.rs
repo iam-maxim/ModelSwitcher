@@ -163,7 +163,7 @@ pub(crate) fn strip_managed_default_model_in_profile(patch_path: &Path) -> Resul
             .get_mapping("config")
             .and_then(|c| c.get("provider"))
             .and_then(|p| p.as_scalar().map(|s| s.as_string()))
-            .is_some_and(|p| p.starts_with("providerdock"));
+            .is_some_and(|p| p.starts_with("modelswitcher"));
         if is_managed {
             indices_to_remove.push(idx);
         }

@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn write_atomic_roundtrips_and_leaves_no_temp_files() {
         let dir =
-            std::env::temp_dir().join(format!("providerdock-util-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("modelswitcher-util-test-{}", std::process::id()));
         let path = dir.join("out.txt");
         std::fs::create_dir_all(&dir).ok();
         write_atomic(&path, b"hello").expect("write_atomic");
@@ -221,7 +221,7 @@ mod tests {
     fn write_atomic_preserves_private_mode_and_defaults_to_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir =
-            std::env::temp_dir().join(format!("providerdock-util-mode-{}", std::process::id()));
+            std::env::temp_dir().join(format!("modelswitcher-util-mode-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 

@@ -8,10 +8,10 @@ use crate::util::write_atomic;
 
 pub(crate) const BACKUP_KEY_PATCH: &str = "dsh";
 
-pub(crate) const MODELS_START: &str = "# providerdock:models:start";
-pub(crate) const MODELS_END: &str = "# providerdock:models:end";
-pub(crate) const MCP_START: &str = "# providerdock:mcp:start";
-pub(crate) const MCP_END: &str = "# providerdock:mcp:end";
+pub(crate) const MODELS_START: &str = "# modelswitcher:models:start";
+pub(crate) const MODELS_END: &str = "# modelswitcher:models:end";
+pub(crate) const MCP_START: &str = "# modelswitcher:mcp:start";
+pub(crate) const MCP_END: &str = "# modelswitcher:mcp:end";
 
 pub(crate) fn serialize_insert_block(rows: Vec<Mapping>) -> String {
     if rows.is_empty() {

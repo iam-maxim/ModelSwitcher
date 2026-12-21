@@ -126,7 +126,7 @@ pub(super) fn resolve(
                     );
                     if redirected {
                         crate::logger::info(
-                            "providerdock.gateway",
+                            "modelswitcher.gateway",
                             &format!(
                                 "Probe redirect: model={} -> {} (agent={})",
                                 incoming_model, route.model_id, agent_id
@@ -137,7 +137,7 @@ pub(super) fn resolve(
             }
             BackgroundProbeKind::ModelAvailabilityCheck => {
                 crate::logger::info(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     &format!(
                         "Health probe kept on model={} -> {} (agent={})",
                         incoming_model, route.model_id, agent_id

@@ -81,9 +81,9 @@ impl OpenCodeAgent {
             }
             cst_set_prop(
                 &providers,
-                "providerdock",
+                "modelswitcher",
                 &json!({
-                    "name": "ProviderDock",
+                    "name": "ModelSwitcher",
                     "package": "@opencode/ai/providers/openai-compatible",
                     "settings": {
                         "baseURL": format!("http://127.0.0.1:{}/route/opencode/v1", plan.gateway_port),
@@ -92,9 +92,9 @@ impl OpenCodeAgent {
                     "models": Value::Object(models)
                 }),
             );
-            current_keys.insert("providerdock".to_string());
+            current_keys.insert("modelswitcher".to_string());
         } else {
-            cst_remove_prop(&providers, "providerdock");
+            cst_remove_prop(&providers, "modelswitcher");
             let mut built: Vec<(String, Value)> = vec![];
             for b in &ordered {
                 let sub = match ctx.find_sub(&b.sub_id) {
@@ -166,7 +166,7 @@ impl OpenCodeAgent {
                 cst_set_prop(&providers, &k, &v);
             }
         }
-        // Drop ProviderDock-managed providers from previous renders that are no
+        // Drop ModelSwitcher-managed providers from previous renders that are no
         // longer configured (mode switch / removed subscription); user-defined
         // providers are never touched.
         for key in &previous_managed {
@@ -175,12 +175,12 @@ impl OpenCodeAgent {
             }
         }
         // The legacy singular `provider` section is not written anymore: remove
-        // only ProviderDock-owned keys from it instead of wiping user providers.
+        // only ModelSwitcher-owned keys from it instead of wiping user providers.
         if let Some(legacy) = obj.object_value("provider") {
             for key in &previous_managed {
                 cst_remove_prop(&legacy, key);
             }
-            cst_remove_prop(&legacy, "providerdock");
+            cst_remove_prop(&legacy, "modelswitcher");
         }
         if !plan.default_binding.model_id.is_empty() {
             let (prefix, model_key) = if plan.route_mode == "proxy" {
@@ -191,7 +191,7 @@ impl OpenCodeAgent {
                     ))
                     .map(|v| v.exposed_id.as_str())
                     .unwrap_or(plan.default_binding.model_id.as_str());
-                ("providerdock".to_string(), exposed.to_string())
+                ("modelswitcher".to_string(), exposed.to_string())
             } else {
                 (
                     plan.default_binding.sub_id.clone(),
@@ -296,7 +296,7 @@ impl Agent for OpenCodeAgent {
         for path in &paths {
             let _ = read_jsonc_cst_strict(&expand_home(path))?;
         }
-        let mut keys = vec!["providerdock".to_string()];
+        let mut keys = vec!["modelswitcher".to_string()];
         for b in ctx.ordered() {
             if !b.sub_id.is_empty() {
                 keys.push(b.sub_id.clone());
@@ -315,8 +315,8 @@ impl Agent for OpenCodeAgent {
     fn restore(&self) -> Result<(), String> {
         restore_backup_if_exists("opencode_prompt", "~/.config/opencode/AGENTS.md")?;
         let mut managed_keys = read_managed_provider_keys("opencode");
-        if !managed_keys.iter().any(|k| k == "providerdock") {
-            managed_keys.push("providerdock".to_string());
+        if !managed_keys.iter().any(|k| k == "modelswitcher") {
+            managed_keys.push("modelswitcher".to_string());
         }
         for path in target_paths() {
             let real = expand_home(&path);
