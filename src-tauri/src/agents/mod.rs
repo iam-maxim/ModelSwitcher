@@ -526,15 +526,16 @@ pub trait Agent: Send + Sync {
 
     // ---- Thinking tiers (父类虚函数约定；子类按自身架构实现) ----
 
-    /// 该 harness 暴露给用户的思考档位清单；空 = 不支持思考档位映射（UI 不出现该模块）。
+    /// 该 harness 暴露给用户的思考档位清单。
+    /// 默认提供标准七档；使用私有档位命名的 harness 覆写此方法。
     fn thinking_tiers(&self) -> Vec<HarnessThinkingTier> {
-        Vec::new()
+        canonical_thinking_tiers()
     }
 
     /// 该 harness 的思考参数转发模式（网关运行时按此分派改写策略）。
-    /// 父类默认 `PassthroughIdentity`（不认识思考字段 → 原样透传不干预）。
+    /// 默认按标准 OpenAI / Anthropic 语义改写；私有 schema 的 harness 覆写此方法。
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
-        ThinkingForwardMode::PassthroughIdentity
+        ThinkingForwardMode::CanonicalPassthrough
     }
 
     /// 入站思考状态 → 该 harness 标准档位 ID 的识别规则。

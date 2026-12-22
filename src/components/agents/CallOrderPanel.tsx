@@ -16,8 +16,6 @@ const { Text } = Typography;
 
 export interface CallOrderPanelProps {
   agentId: string;
-  enabled: boolean;
-  routeMode: string;
   bindings: Binding[];
   onMove: (fromIndex: number, toIndex: number) => void;
   onSetDefault: (subId: string, modelId: string) => void;
@@ -26,8 +24,6 @@ export interface CallOrderPanelProps {
 
 export function CallOrderPanel({
   agentId,
-  enabled,
-  routeMode,
   bindings,
   onMove,
   onSetDefault,
@@ -52,13 +48,6 @@ export function CallOrderPanel({
     dragCleanup.current?.();
     rowRefs.current = [];
   }, [agentId]);
-
-  const defaultBinding = bindings.find((b) => b.isDefault) ?? null;
-  const subtitle = !enabled
-    ? "启用 Agent 后按 #1 → 末尾顺序写入配置"
-    : routeMode === "proxy"
-    ? "按 #1 → 末尾顺序作为主用与容灾回退链，修改实时写入网关"
-    : "按 #1 → 末尾顺序排序，修改实时写入配置";
 
   const defaultBadgeStyle = dark
     ? { background: "rgba(250, 173, 20, 0.16)", color: "#FBBF24" }
@@ -85,7 +74,7 @@ export function CallOrderPanel({
         <Flex align="center" justify="space-between" gap={8}>
           <Flex align="center" gap={8} style={{ minWidth: 0 }}>
             <Text strong style={{ fontSize: 14, lineHeight: "20px" }}>
-              调用顺序
+              已选择模型
             </Text>
             <span
               style={{
@@ -106,9 +95,6 @@ export function CallOrderPanel({
             ★ 默认 · ↑↓ 调序
           </Text>
         </Flex>
-        <Text type="secondary" style={{ fontSize: 12, lineHeight: "17px" }}>
-          {subtitle}
-        </Text>
       </Flex>
 
       {/* Scrollable reorderable queue */}
@@ -323,42 +309,6 @@ export function CallOrderPanel({
         )}
       </div>
 
-      {/* Footer: current default entry model */}
-      <Flex
-        align="center"
-        justify="space-between"
-        gap={10}
-        style={{
-          padding: "10px 16px",
-          borderTop: `1px solid ${borderColor}`,
-          background: dark ? "rgba(255, 255, 255, 0.02)" : "rgba(0, 0, 0, 0.015)",
-          flexShrink: 0,
-        }}
-      >
-        <Text type="secondary" style={{ fontSize: 11, flexShrink: 0 }}>
-          默认入口模型
-        </Text>
-        {defaultBinding ? (
-          <Tooltip
-            title={`${defaultBinding.subName} / ${defaultBinding.modelDisplayName || defaultBinding.modelId}`}
-          >
-            <Text
-              ellipsis
-              style={{
-                fontSize: 11.5,
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                minWidth: 0,
-              }}
-            >
-              {defaultBinding.subName} / {defaultBinding.modelDisplayName || defaultBinding.modelId}
-            </Text>
-          </Tooltip>
-        ) : (
-          <Text type="secondary" style={{ fontSize: 11.5 }}>
-            未设置
-          </Text>
-        )}
-      </Flex>
     </div>
   );
 }

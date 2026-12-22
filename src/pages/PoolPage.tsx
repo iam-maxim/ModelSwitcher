@@ -175,10 +175,10 @@ export default function PoolPage({ sidebarOpen }: { sidebarOpen: boolean }) {
                       <Flex vertical style={{ minWidth: 0, flex: 1 }}>
                         <Flex align="center" gap={6} style={{ minWidth: 0 }}>
                           <Text
-                            strong
                             ellipsis
                             style={{
                               fontSize: 13,
+                              fontWeight: 400,
                               lineHeight: "18px",
                               color: selected ? "#FFFFFF" : undefined,
                               minWidth: 0,

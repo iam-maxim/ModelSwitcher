@@ -1665,7 +1665,7 @@ async fn e2e_antigravity_thinking_mapping_rewrites_extra_to_model_max() {
     assert!(resp.contains("200 OK"), "{}", resp);
     let (_, up_body) = up_rx.await.unwrap();
     let up: Value = serde_json::from_str(&up_body).unwrap();
-    assert_eq!(up["reasoning_effort"], "xhigh");
+    assert_eq!(up["reasoning_effort"], "max");
     assert_eq!(up["model"], "glm-5.4");
 }
 

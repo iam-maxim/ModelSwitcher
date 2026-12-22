@@ -696,31 +696,33 @@ pub fn add_models_to_sub(app: &AppState, sub_id: &str, model_ids: &[String]) -> 
         .unwrap_or_default();
     let res = edit_and_save_sub(app, sub_id, true, |sub| {
         let mut added = 0;
+        let mut matched = 0;
         for mid in model_ids {
             if sub.models.iter().any(|m| m.id == *mid) {
                 continue;
             }
-            let spec = cached_specs
+            let mut spec = cached_specs
                 .iter()
                 .find(|m| m.id == *mid)
                 .cloned()
-                .or_else(|| {
-                    app.models_dev
-                        .lookup_for_provider(&sub.provider_id, mid)
-                        .map(|(_, mut sp)| {
-                            sp.id = mid.clone();
-                            sp
-                        })
-                })
                 .unwrap_or_else(|| crate::model::ModelSpec::new(mid, 200, 16, &["text"], &[]));
+            // 新模型统一从 models.dev 重新匹配上下文与价格；未命中时保留上方来源的数据。
+            if app.models_dev.enrich_for_provider(&sub.provider_id, &mut spec).is_some() {
+                matched += 1;
+            }
             sub.models.push(spec);
             added += 1;
         }
-        (sub.name.clone(), added)
+        (sub.name.clone(), added, matched)
     });
     match res {
-        Ok(Some((sub_name, added))) if added > 0 => {
-            format!("✓ 已向 {} 添加 {} 个模型", sub_name, added)
+        Ok(Some((sub_name, added, matched))) if added > 0 => {
+            let matched_note = if matched > 0 {
+                format!("，已从 models.dev 匹配 {} 个上下文与价格", matched)
+            } else {
+                String::new()
+            };
+            format!("✓ 已向 {} 添加 {} 个模型{}", sub_name, added, matched_note)
         }
         Ok(_) => String::new(),
         Err(e) => format!("⚠ {}", e),

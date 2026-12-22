@@ -103,8 +103,16 @@ pub(crate) fn remote_catalog_for_sub(app: tauri::State<'_, App>, sub_id: String)
 }
 
 #[tauri::command]
-pub(crate) fn add_models_to_sub(app: tauri::State<'_, App>, sub_id: String, model_ids: Vec<String>) -> String {
-    ops::subscriptions::add_models_to_sub(&app.inner().clone(), &sub_id, &model_ids)
+pub(crate) async fn add_models_to_sub(
+    app: tauri::State<'_, App>,
+    sub_id: String,
+    model_ids: Vec<String>,
+) -> Result<String, String> {
+    let state = app.inner().clone();
+    // 先确保 models.dev 目录新鲜再添加，使新模型能匹配到最新的上下文与价格；
+    // 拉取失败不阻塞添加，仅使用本地缓存参与匹配。
+    let _ = state.models_dev.ensure_fresh().await;
+    Ok(ops::subscriptions::add_models_to_sub(&state, &sub_id, &model_ids))
 }
 
 #[tauri::command]

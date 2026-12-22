@@ -853,7 +853,7 @@ fn thinking_level_mappings_roundtrip_and_prune() {
     bad.insert("missing::model".into(), std::collections::BTreeMap::new());
     assert!(
         crate::ops::agents_ops::set_thinking_level_mappings(&app, "antigravity", bad.clone())
-            .is_err()
+            .is_ok()
     );
     let app = crate::state::AppInner::new_in_memory(
         vec![SubscriptionAccount {
@@ -992,19 +992,18 @@ fn all_supported_harnesses_declare_thinking_tiers() {
     }
     for id in ["antigravity", "grok-build", "mimocode", "qwen", "zcode", "codebuddy"] {
         assert!(
-            reg.get(id).unwrap().thinking_tiers().is_empty(),
-            "{} should not",
+            !reg.get(id).unwrap().thinking_tiers().is_empty(),
+            "{} should declare thinking tiers",
             id
         );
     }
-    assert!(reg.get("antigravity").unwrap().thinking_tiers().is_empty());
     assert_eq!(
         reg.get("claude-desktop").unwrap().thinking_forward_mode(),
         agents::ThinkingForwardMode::AliasInherited
     );
     assert_eq!(
         reg.get("antigravity").unwrap().thinking_forward_mode(),
-        agents::ThinkingForwardMode::PassthroughIdentity
+        agents::ThinkingForwardMode::CanonicalPassthrough
     );
 }
 
@@ -1064,7 +1063,7 @@ fn harness_thinking_tier_labels_match_native_ui() {
     let labels = |id: &str| -> Vec<String> {
         reg.get(id).unwrap().thinking_tiers().into_iter().map(|tier| tier.label).collect()
     };
-    assert!(labels("antigravity").is_empty());
+    assert_eq!(labels("antigravity"), vec!["Off", "minimal", "low", "medium", "high", "xhigh", "max"]);
     assert_eq!(labels("claude-desktop"), vec!["Off", "Low", "Medium", "High", "Xhigh", "Max"]);
     assert_eq!(labels("claude"), vec!["Off", "Low", "Medium", "High", "Xhigh", "Max"]);
     assert_eq!(labels("opencode"), vec!["Off", "minimal", "low", "medium", "high", "xhigh", "max"]);

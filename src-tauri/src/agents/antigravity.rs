@@ -63,13 +63,11 @@ impl Agent for AntigravityAgent {
     // ---- Thinking tiers ----
 
     fn thinking_tiers(&self) -> Vec<HarnessThinkingTier> {
-        // Antigravity 当前版本不为自定义网关模型提供思考等级选择器，
-        // 因此不暴露映射 UI，也不参与网关思考档位改写。
-        Vec::new()
+        crate::agents::canonical_thinking_tiers()
     }
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
-        ThinkingForwardMode::PassthroughIdentity
+        ThinkingForwardMode::CanonicalPassthrough
     }
 
     fn intercept_background_probes(&self, plan: Option<&crate::model::AgentConfigPlan>) -> bool {

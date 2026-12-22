@@ -43,6 +43,23 @@ mod tests {
         assert_eq!(mappings["sub::model"]["high"], "high");
         assert_eq!(mappings["sub::model"]["max"], "high");
     }
+
+    #[test]
+    fn every_harness_exposes_and_rewrites_thinking_by_default() {
+        for agent in crate::agents::registry().all() {
+            assert!(
+                !agent.thinking_tiers().is_empty(),
+                "{} 缺少思考档位清单",
+                agent.id()
+            );
+            assert_ne!(
+                agent.thinking_forward_mode(),
+                ThinkingForwardMode::PassthroughIdentity,
+                "{} 未启用思考参数改写",
+                agent.id()
+            );
+        }
+    }
 }
 
 /// Harness 的思考参数转发模式；网关运行时按此分派映射改写策略。
