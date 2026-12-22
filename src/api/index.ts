@@ -381,6 +381,8 @@ export const api = {
     invoke<string>("reset_agent_to_default", { agentId }),
   saveAgentEnv: (agentId: string, env: Record<string, string>) =>
     invoke<string>("save_agent_env", { agentId, env }),
+  getAgentVersion: (agentId: string) =>
+    invoke<string | null>("get_agent_version", { agentId }),
 
   saveSubscription: (p: {
     subId: string;

@@ -1,6 +1,11 @@
 use super::App;
 
 #[tauri::command]
+pub(crate) async fn get_agent_version(agent_id: String) -> Option<String> {
+    crate::agents::detect::installed_version(&agent_id).await
+}
+
+#[tauri::command]
 pub(crate) fn toggle_agent_enabled(app: tauri::State<'_, App>, agent_id: String) -> Result<String, String> {
     crate::ops::agents_ops::toggle_agent_enabled(&app.inner().clone(), &agent_id)
 }

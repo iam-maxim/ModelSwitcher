@@ -6,7 +6,7 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, config_dir_exists, endpoint_for_sub,
+    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub,
     protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -295,7 +295,7 @@ impl Agent for QwenAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("qwen") || config_dir_exists("~/.qwen")
+        command_exists("qwen")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

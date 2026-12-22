@@ -24,7 +24,8 @@ const { Text, Title } = Typography;
 export default function SkillsPage() {
   const { token } = theme.useToken();
   const offIconColor = toHex(token.colorTextSecondary, token.colorBgBase);
-  const { settings, skills, skillAgents, centralSkillsDir, run, reload } = useSnapshot();
+  const { settings, skills, agents, centralSkillsDir, run, reload } = useSnapshot();
+  const skillAgents = agents.filter((a) => a.installed);
   const toast = useToast();
   const surface = cardSurface(isDarkMode(settings), !!settings.highContrast, token);
   const [query, setQuery] = useState("");
@@ -477,7 +478,7 @@ export default function SkillsPage() {
                         >
                           <Icon
                             name={a.id}
-                            glyph={a.name.slice(0, 1)}
+                            glyph={a.glyph}
                             color={on ? "#ffffff" : offIconColor}
                             size={16}
                           />
@@ -495,4 +496,3 @@ export default function SkillsPage() {
     </div>
   );
 }
-

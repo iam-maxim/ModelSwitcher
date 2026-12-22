@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx,
+    application_exists, command_exists, Agent, AgentDescriptor, PlanCtx,
     ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -226,7 +226,6 @@ impl Agent for CodexAgent {
     fn is_installed(&self) -> bool {
         command_exists("codex")
             || application_exists(&["Codex", "ChatGPT"])
-            || config_dir_exists("~/.codex")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

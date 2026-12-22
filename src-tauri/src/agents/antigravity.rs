@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, config_dir_exists, Agent, AgentDescriptor,
+    application_exists, command_exists, Agent, AgentDescriptor,
     HarnessThinkingTier, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -36,9 +36,9 @@ impl Agent for AntigravityAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("antigravity")
+        command_exists("agy")
+            || command_exists("antigravity")
             || application_exists(&["Antigravity"])
-            || config_dir_exists("~/.gemini")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

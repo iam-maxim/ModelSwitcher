@@ -17,13 +17,6 @@ use toml_edit::{Array, DocumentMut, Item, Table};
 pub struct KimiAgent;
 
 
-fn kimi_home() -> PathBuf {
-    match std::env::var("KIMI_CODE_HOME") {
-        Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim()),
-        _ => expand_home("~/.kimi-code"),
-    }
-}
-
 fn config_template() -> String {
     match std::env::var("KIMI_CODE_HOME") {
         Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim())
@@ -398,7 +391,7 @@ impl Agent for KimiAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("kimi") || kimi_home().is_dir()
+        command_exists("kimi")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

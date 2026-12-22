@@ -5,7 +5,7 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
+    command_exists, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
     PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -19,13 +19,6 @@ pub struct MimoCodeAgent;
 const NON_CHAT_ERR: &str = "MiMo Code 适配器只写 @ai-sdk/openai-compatible，Anthropic / Responses 订阅请改用支持该协议的 harness";
 const MULTI_UPSTREAM_ERR: &str = "MiMo Code 这一版只有一个 provider 的 baseURL 与 apiKey，多个订阅会串到同一上游，请改用本地路由或只保留一个订阅";
 const MCP_ERR: &str = "MiMo Code 的 MCP 配置路径未在官方文档确认";
-
-fn mimo_home() -> PathBuf {
-    match std::env::var("MIMOCODE_HOME") {
-        Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim()),
-        _ => expand_home("~/.config/mimocode"),
-    }
-}
 
 fn config_template() -> String {
     match std::env::var("MIMOCODE_HOME") {
@@ -203,7 +196,7 @@ impl Agent for MimoCodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("mimo") || mimo_home().is_dir() || config_dir_exists("~/.config/mimocode")
+        command_exists("mimo")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

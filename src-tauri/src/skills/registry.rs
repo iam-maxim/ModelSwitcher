@@ -319,6 +319,11 @@ pub fn delete_skill_files(skill_id: &str) -> Result<(), String> {
 pub fn skill_agents() -> Vec<Value> {
     agents_with_skills()
         .into_iter()
+        .filter(|(id, _, _)| {
+            agents::registry()
+                .get(id)
+                .is_some_and(|agent| agent.is_installed())
+        })
         .map(|(id, name, dir)| json!({"id": id, "name": name, "skillsDir": dir}))
         .collect()
 }

@@ -201,7 +201,7 @@ impl Agent for ClaudeDesktopAgent {
     }
 
     fn is_installed(&self) -> bool {
-        application_exists(&["Claude"]) || claude_desktop_dir(false).is_dir()
+        application_exists(&["Claude"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {

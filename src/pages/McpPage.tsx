@@ -64,6 +64,7 @@ export default function McpPage() {
   const { token } = theme.useToken();
   const offIconColor = toHex(token.colorTextSecondary, token.colorBgBase);
   const { settings, mcpServers, agents, run, reload } = useSnapshot();
+  const installedAgents = agents.filter((a) => a.installed);
   const toast = useToast();
   const { mcpTestStates, testingAllMcp, testMcp, testAllMcp, clearMcpTest } = useMcpTests();
   const surface = cardSurface(isDarkMode(settings), !!settings.highContrast, token);
@@ -436,9 +437,9 @@ export default function McpPage() {
                     />
                   </Tooltip>
 
-                  {agents.length > 0 && (
+                  {installedAgents.length > 0 && (
                     <Flex align="center" gap={6} wrap style={{ marginTop: 4 }}>
-                      {agents.map((a) => {
+                      {installedAgents.map((a) => {
                         const on = !!m.targets?.[a.id];
                         return (
                           <Tooltip
@@ -623,6 +624,4 @@ export default function McpPage() {
     </div>
   );
 }
-
-
 

@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx,
+    anthropic_endpoint_for_sub, command_exists, Agent, AgentDescriptor, PlanCtx,
     ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -196,7 +196,7 @@ impl Agent for ClaudeCodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("claude") || config_dir_exists("~/.claude")
+        command_exists("claude")
     }
 
     fn icon_file(&self) -> &str {

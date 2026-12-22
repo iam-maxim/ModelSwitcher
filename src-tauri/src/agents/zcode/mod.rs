@@ -11,7 +11,7 @@ mod tests;
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, command_exists, config_dir_exists,
+    anthropic_endpoint_for_sub, application_exists, command_exists,
     endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -431,7 +431,7 @@ impl Agent for ZcodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("zcode") || config_dir_exists("~/.zcode") || application_exists(&["ZCode"])
+        command_exists("zcode") || application_exists(&["ZCode"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {

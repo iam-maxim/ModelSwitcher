@@ -692,6 +692,15 @@ fn apply_strips_forbidden_agent_env_before_db_swap_and_config_write() {
     let home = base.join("home");
     fs::create_dir_all(home.join(".claude")).unwrap();
     let _home = TempHomeGuard::set(&home);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = home.join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let cli = bin.join("claude");
+        fs::write(&cli, b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
     let dst_app = crate::state::AppInner::new_in_memory(vec![], vec![]);
     {

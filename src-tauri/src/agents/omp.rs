@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
+    command_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -175,7 +175,7 @@ impl Agent for OmpAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("omp") || config_dir_exists("~/.omp")
+        command_exists("omp")
     }
 
     fn icon_file(&self) -> &str {

@@ -26,7 +26,7 @@ use self::profiles::{
 };
 use crate::agents::config_io::{clear_agent_backups_in, remove_file_if_exists};
 use crate::agents::{
-    application_exists, command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx,
+    application_exists, command_exists, Agent, AgentDescriptor, PlanCtx,
     ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -182,8 +182,6 @@ impl Agent for DshAgent {
     fn is_installed(&self) -> bool {
         command_exists("dsh")
             || application_exists(&["DeepSeek Harness"])
-            || dsh_home_dir().is_dir()
-            || config_dir_exists("~/.dsh")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

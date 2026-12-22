@@ -4,6 +4,7 @@ import {
   App as AntApp,
   Button,
   Divider,
+  Dropdown,
   Empty,
   Flex,
   Modal,
@@ -14,7 +15,7 @@ import {
   Typography,
   theme as antdTheme,
 } from "antd";
-import { EyeOutlined, UndoOutlined } from "@ant-design/icons";
+import { EyeOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
 import { useSelection, useSnapshot } from "../store";
 import { BrandAvatar, CollapsibleSidebar, Pill, SurfaceCard } from "../components/ui";
 import { SIDEBAR_DARK_BG, isDarkMode } from "../theme";
@@ -56,7 +57,6 @@ export default function AgentsPage({
   const [generatedPreview, setGeneratedPreview] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [resetHovered, setResetHovered] = useState(false);
 
   const sorted = useMemo(
     () =>
@@ -86,6 +86,19 @@ export default function AgentsPage({
 
   // No fallback: with nothing selected the content pane shows the empty state.
   const agent = agents.find((a) => a.id === selectedAgentId) ?? null;
+  const [agentVersion, setAgentVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setAgentVersion(null);
+    if (agent?.installed) {
+      void api.getAgentVersion(agent.id).then((version) => {
+        if (alive) setAgentVersion(version);
+      }).catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [agent?.id, agent?.installed]);
   const enabled = agent?.enabled ?? false;
   const hasThinkingMapping = (agent?.thinkingTiers?.length ?? 0) > 0;
   const showFeaturesCard = !!agent && (agent.supportsAuxiliaryModelLock || hasThinkingMapping);
@@ -237,6 +250,13 @@ export default function AgentsPage({
                       <Title level={5} style={{ margin: 0, lineHeight: "22px" }}>
                         {agent.name}
                       </Title>
+                      {agent.installed && agentVersion && (
+                        <Pill tone="neutral">
+                          {agentVersion.startsWith("GUI ") || agentVersion.startsWith("CLI ")
+                            ? agentVersion
+                            : `v${agentVersion}`}
+                        </Pill>
+                      )}
                       {!agent.installed && <Pill tone="neutral">未安装</Pill>}
                       <Pill tone={enabled ? "success" : "neutral"}>
                         {enabled ? `已启用 ${agent.bindingCount} 个模型` : "已恢复默认配置"}
@@ -257,35 +277,6 @@ export default function AgentsPage({
                     </Tooltip>
                   </Flex>
                   <Space size={10}>
-                    <Tooltip title="恢复为官方出厂默认配置">
-                      <button
-                        type="button"
-                        aria-label="重置为默认"
-                        onClick={confirmResetToDefault}
-                        onMouseEnter={() => setResetHovered(true)}
-                        onMouseLeave={() => setResetHovered(false)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          height: 26,
-                          padding: "0 10px",
-                          borderRadius: 999,
-                          border: `1px solid ${token.colorBorderSecondary}`,
-                          fontSize: 12,
-                          fontWeight: 500,
-                          lineHeight: 1,
-                          whiteSpace: "nowrap",
-                          cursor: "pointer",
-                          transition: "background 0.15s ease, color 0.15s ease",
-                          background: resetHovered ? token.colorFillSecondary : "transparent",
-                          color: resetHovered ? token.colorText : token.colorTextSecondary,
-                        }}
-                      >
-                        <UndoOutlined style={{ fontSize: 11 }} />
-                        重置为默认
-                      </button>
-                    </Tooltip>
                     <Space size={6}>
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         {enabled ? "已启用" : "未启用"}
@@ -322,14 +313,29 @@ export default function AgentsPage({
                       ? "本地网关 · 自动分流 + 精确统计"
                       : "直连服务商真实端点"}
                   </Text>
-                  <Button
-                    size="small"
-                    icon={<EyeOutlined />}
-                    onClick={openPreview}
-                    style={{ borderRadius: 999, paddingInline: 12 }}
+                  <Dropdown
+                    trigger={["click"]}
+                    placement="bottomRight"
+                    menu={{
+                      items: [
+                        { key: "preview", icon: <EyeOutlined />, label: "预览文件" },
+                        {
+                          key: "reset",
+                          icon: <UndoOutlined />,
+                          label: "重置为默认",
+                          danger: true,
+                        },
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === "preview") void openPreview();
+                        else confirmResetToDefault();
+                      },
+                    }}
                   >
-                    预览文件
-                  </Button>
+                    <Button size="small" type="primary" ghost style={{ borderRadius: 6 }}>
+                      配置文件 <UpOutlined style={{ fontSize: 10 }} />
+                    </Button>
+                  </Dropdown>
                 </Flex>
               </SurfaceCard>
 

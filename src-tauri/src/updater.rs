@@ -278,6 +278,9 @@ mod tests {
         ));
         assert!(!is_valid_release_url("https://evil.example/releases/tag/v0.6.0"));
         assert!(!is_valid_release_url(
+            "https://github.com/another-owner/another-repo/releases/tag/v0.6.0"
+        ));
+        assert!(!is_valid_release_url(
             "http://github.com/iam-maxim/ModelSwitcher/releases/tag/v0.6.0"
         ));
     }

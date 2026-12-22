@@ -254,6 +254,7 @@ pub fn run() {
             commands::agents::read_agent_config_file,
             commands::agents::reset_agent_to_default,
             commands::agents::save_agent_env,
+            commands::agents::get_agent_version,
             commands::subscriptions::save_subscription_account,
             commands::subscriptions::move_subscription,
             commands::subscriptions::delete_subscription_account,

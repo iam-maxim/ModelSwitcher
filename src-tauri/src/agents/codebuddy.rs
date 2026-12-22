@@ -5,7 +5,7 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug,
+    command_exists, endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug,
     Agent, AgentDescriptor, PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -340,7 +340,7 @@ impl Agent for CodeBuddyAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("codebuddy") || config_dir_exists("~/.codebuddy")
+        command_exists("codebuddy")
     }
 
     fn descriptor(&self) -> AgentDescriptor {

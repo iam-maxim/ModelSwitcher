@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, command_exists, config_dir_exists,
+    anthropic_endpoint_for_sub, application_exists, command_exists,
     endpoint_for_sub, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
@@ -620,10 +620,7 @@ impl Agent for PiAgent {
 
     fn is_installed(&self) -> bool {
         command_exists("pi")
-            || application_exists(&["Pi Desktop", "pi-desktop"])
-            || pi_agent_dir().is_dir()
-            || config_dir_exists("~/.pi")
-            || pi_desktop_dir().is_dir()
+            || application_exists(&["Pi Agent", "Pi Desktop", "pi-desktop"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {

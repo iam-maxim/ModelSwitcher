@@ -50,19 +50,19 @@ jobs:
         if: matrix.platform == 'macos-arm64'
         run: |
           bun run tauri build --bundles app --target ${{ matrix.target }}
-          APP_BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle/macos/ProviderDock.app"
+          APP_BUNDLE="src-tauri/target/${{ matrix.target }}/release/bundle/macos/ModelSwitcher.app"
           bash src-tauri/macos-widget/build_and_embed.sh "$APP_BUNDLE"
           DMG_STAGING="dmg-staging"
           rm -rf "$DMG_STAGING"
           mkdir -p "$DMG_STAGING"
-          ditto "$APP_BUNDLE" "$DMG_STAGING/ProviderDock.app"
+          ditto "$APP_BUNDLE" "$DMG_STAGING/ModelSwitcher.app"
           ln -s /Applications "$DMG_STAGING/Applications"
           hdiutil create \
-            -volname "ProviderDock" \
+            -volname "ModelSwitcher" \
             -srcfolder "$DMG_STAGING" \
             -ov \
             -format UDZO \
-            "ProviderDock-macos-arm64.dmg"
+            "ModelSwitcher-macos-arm64.dmg"
           rm -rf "$DMG_STAGING"
 
       - name: Build Windows packages
@@ -77,26 +77,26 @@ jobs:
           $releaseDir = "src-tauri/target/${{ matrix.target }}/release"
           $portableDir = "portable-${{ matrix.platform }}"
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
-          Copy-Item "$releaseDir/providerdock.exe" "$portableDir/ProviderDock.exe"
+          Copy-Item "$releaseDir/ModelSwitcher.exe" "$portableDir/ModelSwitcher.exe"
           if (Test-Path "$releaseDir/*.dll") {
             Copy-Item "$releaseDir/*.dll" $portableDir
           }
-          Compress-Archive -Path "$portableDir/*" -DestinationPath "ProviderDock-${{ matrix.platform }}-portable.zip" -Force
+          Compress-Archive -Path "$portableDir/*" -DestinationPath "ModelSwitcher-${{ matrix.platform }}-portable.zip" -Force
 
       - name: Upload macOS artifact
         if: matrix.platform == 'macos-arm64'
         uses: actions/upload-artifact@v7
         with:
-          name: ProviderDock-macos-arm64
-          path: ProviderDock-macos-arm64.dmg
+          name: ModelSwitcher-macos-arm64
+          path: ModelSwitcher-macos-arm64.dmg
 
       - name: Upload Windows artifacts
         if: startsWith(matrix.platform, 'windows-')
         uses: actions/upload-artifact@v7
         with:
-          name: ProviderDock-${{ matrix.platform }}
+          name: ModelSwitcher-${{ matrix.platform }}
           path: |
-            ProviderDock-${{ matrix.platform }}-portable.zip
+            ModelSwitcher-${{ matrix.platform }}-portable.zip
             src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
 
   release:
