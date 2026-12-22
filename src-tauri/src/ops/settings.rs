@@ -2,10 +2,8 @@
 //! the frontend, plus start/stop/port control of the local routing gateway.
 
 use super::common::{gateway_port, with_refreshed_agents};
-use super::hooks;
 use crate::settings::{get_setting_or, set_setting};
 use crate::state::AppState;
-use tauri::Emitter;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
@@ -20,11 +18,6 @@ const ALLOWED_SETTING_KEYS: &[&str] = &[
     "silentStart",
     "gatewayAutoStart",
     "settingsCategory",
-    "winWidgetMode",
-    "floatAlwaysOnTop",
-    "floatOpacity",
-    "floatVisible",
-    "floatEffect",
     "themeMode",
     "lightPreset",
     "darkPreset",
@@ -60,11 +53,6 @@ pub fn get_settings(app: &AppState) -> Value {
         "gatewayAutoStart": get_setting_or(app, "gatewayAutoStart", "false") == "true",
         "gatewayPort": get_setting_or(app, "gatewayPort", "18080").parse::<u16>().unwrap_or(18080),
         "settingsCategory": get_setting_or(app, "settingsCategory", "1").parse::<i32>().unwrap_or(1),
-        "winWidgetMode": get_setting_or(app, "winWidgetMode", "0").parse::<i32>().unwrap_or(0),
-        "floatAlwaysOnTop": get_setting_or(app, "floatAlwaysOnTop", "1"),
-        "floatOpacity": get_setting_or(app, "floatOpacity", "1").parse::<f64>().unwrap_or(1.0),
-        "floatVisible": get_setting_or(app, "floatVisible", "true") == "true",
-        "floatEffect": get_setting_or(app, "floatEffect", "acrylic"),
         "themeMode": get_setting_or(app, "themeMode", "dark"),
         "lightPreset": get_setting_or(app, "lightPreset", "default"),
         "darkPreset": get_setting_or(app, "darkPreset", "default"),
@@ -83,9 +71,6 @@ pub fn get_settings(app: &AppState) -> Value {
 pub fn set_setting_value(app: &AppState, key: &str, value: &str) -> String {
     if !ALLOWED_SETTING_KEYS.contains(&key) {
         return format!("⚠ 不允许修改内部设置项: {}", key);
-    }
-    if key == "floatOpacity" && !value.parse::<f64>().is_ok_and(|v| v.is_finite()) {
-        return "⚠ 无效的透明度数值".into();
     }
     let previous_value = get_setting_or(app, key, "");
     if key == "launchAtLogin" {
@@ -138,27 +123,7 @@ pub fn set_setting_value(app: &AppState, key: &str, value: &str) -> String {
     if crate::cloud_sync::is_synced_setting_key(key) {
         app.notify_sync_dirty();
     }
-    // The desktop-companion "show float widget" switch controls the float
-    // window immediately (same as the header toggle), not just at next launch.
-    if key == "floatVisible" {
-        if let Some(handle) = app.app_handle.get() {
-            hooks::set_float_widget_visible(handle, app, value);
-            // Emit event to sync all windows and frontend UI
-            let _ = handle.emit("float-widget-changed", &serde_json::json!({}));
-        }
-    }
-    // The backdrop depends on the widget shape (capsule vs card) and on the
-    // material switch itself, so both settings re-apply it immediately.
-    if key == "floatEffect" || key == "winWidgetMode" {
-        if let Some(handle) = app.app_handle.get() {
-            crate::window::refresh_float_backdrop(handle, app);
-            if key == "floatEffect" {
-                let _ = handle.emit("float-widget-changed", &serde_json::json!({}));
-            }
-        }
-    }
-    // Theme-affecting settings must refresh every window (float widget lives
-    // in a separate webview that never sees the main window's local events).
+    // Theme-affecting settings refresh the main window.
     if key.starts_with("theme")
         || key.contains("Preset")
         || key == "highContrast"
@@ -166,9 +131,6 @@ pub fn set_setting_value(app: &AppState, key: &str, value: &str) -> String {
         || key == "uiAnimations"
     {
         app.emit_theme_changed();
-        if let Some(handle) = app.app_handle.get() {
-            crate::window::refresh_float_backdrop(handle, app);
-        }
     }
     String::new()
 }

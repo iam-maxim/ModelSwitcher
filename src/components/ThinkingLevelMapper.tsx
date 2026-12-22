@@ -10,7 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Alert, Button, theme as antdTheme } from "antd";
+import { Alert, Button, Switch, theme as antdTheme } from "antd";
 import { CloseOutlined, DeleteOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { isDarkMode } from "../theme";
 import { useSnapshot } from "../store";
@@ -34,6 +34,8 @@ export interface ThinkingLevelMapperProps {
   mappings: MappingItem[];
   routeMode: "proxy" | "direct";
   disabled?: boolean;
+  autoMapping?: boolean;
+  onAutoMappingChange?: (enabled: boolean) => void;
   onChange: (nextMappings: MappingItem[]) => void;
   onOpenPool?: () => void;
 }
@@ -135,6 +137,8 @@ export function ThinkingLevelMapper({
   mappings,
   routeMode,
   disabled = false,
+  autoMapping = true,
+  onAutoMappingChange,
   onChange,
   onOpenPool,
 }: ThinkingLevelMapperProps) {
@@ -609,7 +613,7 @@ export function ThinkingLevelMapper({
       ref={rootRef}
       className="thinking-level-mapper"
       style={rootStyle}
-      aria-label="思考档位映射"
+      aria-label="自动映射思考档位"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setFocusedMapping(null);
@@ -619,12 +623,20 @@ export function ThinkingLevelMapper({
     >
       <div className="thinking-level-mapper__header">
         <div className="thinking-level-mapper__heading">
-          <strong>思考档位映射</strong>
+          <strong>自动映射思考档位</strong>
           <span className="thinking-level-mapper__subtitle">
-            将左侧模型的原生思考配置拖拽或点选关联到右侧 Harness 档位，悬停流带可点击 × 断开
+            {autoMapping
+              ? "开启后自动匹配模型原生思考档位与 Harness 档位；关闭后可手动设置"
+              : "将左侧模型的原生思考配置拖拽或点选关联到右侧 Harness 档位，悬停流带可点击 × 断开"}
           </span>
         </div>
-        <div className="thinking-level-mapper__actions">
+        <Switch
+          checked={autoMapping}
+          disabled={disabled}
+          onChange={(checked) => onAutoMappingChange?.(checked)}
+          aria-label="自动映射思考档位"
+        />
+        {!autoMapping && <div className="thinking-level-mapper__actions">
           <Button
             size="small"
             icon={<ThunderboltOutlined />}
@@ -649,7 +661,7 @@ export function ThinkingLevelMapper({
           >
             清空
           </Button>
-        </div>
+        </div>}
       </div>
 
       {routeMode !== "proxy" && (
@@ -660,6 +672,15 @@ export function ThinkingLevelMapper({
         />
       )}
 
+      {autoMapping ? (
+        <Alert
+          type="success"
+          showIcon
+          message="自动映射已开启"
+          description="网关会根据模型原生思考档位与 Harness 档位自动匹配，无需手动配置。关闭上方开关即可展开手动设置。"
+        />
+      ) : (
+      <>
       <div className="thinking-level-mapper__canvas">
         <div className="thinking-level-mapper__column" data-thinking-measure>
           <span className="thinking-level-mapper__column-title">已启用模型</span>
@@ -896,6 +917,8 @@ export function ThinkingLevelMapper({
         </span>
         <span className="thinking-level-mapper__feedback" role="status" aria-live="polite">{feedback}</span>
       </div>
+      </>
+      )}
     </section>
   );
 }

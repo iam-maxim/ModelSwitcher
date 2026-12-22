@@ -29,6 +29,15 @@ pub(crate) fn set_thinking_level_mappings(
 }
 
 #[tauri::command]
+pub(crate) fn set_thinking_auto_map(
+    app: tauri::State<'_, App>,
+    agent_id: String,
+    enabled: bool,
+) -> Result<String, String> {
+    crate::ops::agents_ops::set_thinking_auto_map(&app.inner().clone(), &agent_id, enabled)
+}
+
+#[tauri::command]
 pub(crate) fn set_agent_route_mode(
     app: tauri::State<'_, App>,
     agent_id: String,

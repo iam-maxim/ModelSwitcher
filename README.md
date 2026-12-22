@@ -36,7 +36,7 @@ ModelSwitcher 基于 Tauri 构建，所有数据保存在 `~/.modelswitcher` 目
 - **MCP 中心** — 统一登记 MCP 服务器（本地命令或远程 URL）；本地命令可配置环境变量，远程服务可配置请求头；扫描各 Agent 已有配置，一键分发 / 同步到多个 Agent（独立于 Agent 的代理开关）。
 - **Skills 中心** — 维护中央 Skills 目录，支持从 skills.sh 搜索安装、检查 git 更新并升级，再把技能同步到各 Agent 的 skills 目录（独立于 Agent 的代理开关）。
 - **用量分析** — 仅统计经过本地路由网关代理的请求（直连模式不计量）；汇总真实消耗 Tokens、总请求数、平均缓存命中率与估算总成本；支持按今日 / 7 天 / 30 天及 Agent 过滤；柱状图支持按 Tokens / 请求数 / 成本切换展示（今日按小时、多日按天）；请求明细表展示时间、Agent、订阅、模型、思考档位、输入/输出 Tokens、缓存命中、速度、首字延迟与会话 ID，非 200 请求会在订阅列显示状态码标签，点击即可查看原始请求与原始响应。
-- **额度小组件** — 桌面悬浮窗支持卡片与胶囊两种形态，约每 15 秒刷新；macOS 14+ 另提供 WidgetKit 系统小组件，刷新时机由 macOS 调度。
+- **额度小组件** — macOS 14+ 提供 WidgetKit 系统小组件，刷新时机由 macOS 调度。
 - **桌面体验** — 无边框自绘标题栏、macOS 红绿灯适配、`⌘,` 打开设置、明暗主题 / 对比度 / 强调色、开机自启。
 
 ### 支持的 Agent
@@ -156,7 +156,6 @@ src/                    React 前端
   api/                  Tauri 命令的 TypeScript 封装
   store.tsx             全局快照与状态
   theme.ts              主题与外观设置
-  FloatingWidget.tsx    桌面悬浮窗
 src-tauri/              Rust 后端
   src/lib.rs            Tauri 命令注册与应用启动
   src/agents/           Agent 适配器与配置读写 / 备份
@@ -205,7 +204,7 @@ ModelSwitcher is built with Tauri. All data is stored locally in `~/.modelswitch
 - **MCP center** — Register MCP servers (local commands or remote URLs) in one place; local commands can carry environment variables and remote servers custom headers; scan existing agent configs, and distribute or sync them to multiple agents.
 - **Skills center** — Maintain a central skills directory, search and install from skills.sh, check for git updates, and sync skills to each agent's skills directory.
 - **Usage analytics** — Meters only requests proxied through the local routing gateway (direct config mode is not metered); tracks real token consumption, total requests, average cache hit rate, and estimated total cost; filter by today / 7 days / 30 days and agent; switchable bar charts for Tokens / Requests / Cost (hourly for today, daily for multi-day ranges); detailed request logs show time, agent, subscription, model, thinking effort, input/output tokens, cache hits, speed, TTFT, and session ID, with clickable status-code tags on non-200 requests to inspect the raw request and response.
-- **Quota widgets** — A floating desktop window in card or pill form, refreshed about every 15 seconds; macOS 14+ also includes a native WidgetKit widget whose refresh schedule is controlled by macOS.
+- **Quota widgets** — macOS 14+ includes a native WidgetKit widget whose refresh schedule is controlled by macOS.
 - **Desktop experience** — Custom borderless title bar, macOS traffic-light layout, `⌘,` for settings, light/dark themes with contrast and accent color options, and launch at login.
 
 ### Supported agents
@@ -325,7 +324,6 @@ src/                   React frontend
   api/                 Typed wrappers around Tauri commands
   store.tsx            Global snapshot and state
   theme.ts             Theme and appearance settings
-  FloatingWidget.tsx   Desktop floating widget
 src-tauri/             Rust backend
   src/lib.rs           Tauri command registration and app setup
   src/agents/          Agent adapters and config read/write/backup

@@ -7,7 +7,7 @@ use rusqlite::params;
 impl Db {
     pub fn load_agent_plans(&self) -> rusqlite::Result<Vec<AgentConfigPlan>> {
         let mut stmt = self.conn.prepare(
-            "SELECT agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json FROM agent_plans",
+            "SELECT agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json, thinking_auto_map FROM agent_plans",
         )?;
         let rows = stmt.query_map([], |row| {
             let bindings_json: Option<String> = row.get(3)?;
@@ -33,6 +33,7 @@ impl Db {
                     model_id: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 },
                 lock_auxiliary_model: row.get::<_, Option<i64>>(7)?.unwrap_or(0) != 0,
+                thinking_auto_map: row.get::<_, Option<i64>>(9)?.unwrap_or(1) != 0,
                 env,
                 thinking_level_mappings: {
                     let mappings_json: Option<String> = row.get(8)?;
@@ -57,8 +58,8 @@ impl Db {
             serde_json::to_string(&p.thinking_level_mappings).unwrap_or_else(|_| "{}".into());
         self.conn.execute(
             "INSERT OR REPLACE INTO agent_plans
-             (agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+             (agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json, thinking_auto_map)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
                 p.agent_id,
                 if p.enabled { 1 } else { 0 },
@@ -69,6 +70,7 @@ impl Db {
                 env,
                 if p.lock_auxiliary_model { 1 } else { 0 },
                 mappings,
+                if p.thinking_auto_map { 1 } else { 0 },
             ],
         )?;
         Ok(())

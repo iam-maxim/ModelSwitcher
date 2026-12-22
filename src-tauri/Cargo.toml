@@ -34,22 +34,12 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 dirs = "5"
 
-raw-window-handle = "0.6"
 toml_edit = "0.25.21"
 yaml-edit = "0.3"
 jsonc-parser = { version = "0.34", features = ["cst", "serde", "serde_json", "preserve_order"] }
 
 [target.'cfg(windows)'.dependencies]
 junction = "2.1"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-block2 = "0.6"
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSColor", "NSApplication", "NSResponder", "NSVisualEffectView"] }
-objc2-core-foundation = "0.3"
-objc2-foundation = { version = "0.3", features = ["NSNotification", "NSOperation"] }
-window-vibrancy = "0.8"
 
 [profile.release]
 lto = "thin"

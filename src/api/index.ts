@@ -111,6 +111,7 @@ export type AgentInfo = {
   thinkingTiers?: HarnessThinkingTier[];
   thinkingForwardMode?: ThinkingForwardMode;
   thinkingLevelMappings?: ThinkingLevelMappings;
+  thinkingAutoMap: boolean;
   env: Record<string, string>;
   bindings: Binding[];
   bindingCount: number;
@@ -186,15 +187,6 @@ export type UsageLog = {
   effort?: string;
 };
 
-export const FLOAT_EFFECTS = {
-  ACRYLIC: "acrylic",
-  MICA: "mica",
-  MICA_ALT: "micaAlt",
-  NONE: "none"
-} as const;
-
-export type FloatEffect = (typeof FLOAT_EFFECTS)[keyof typeof FLOAT_EFFECTS];
-
 export type Settings = {
   quotaDisplayMode: "used" | "remaining";
   widgetBarWidthStyle: "fullWidth" | "halfWidth";
@@ -205,11 +197,6 @@ export type Settings = {
   gatewayAutoStart: boolean;
   gatewayPort: number;
   settingsCategory: number;
-  winWidgetMode: number;
-  floatAlwaysOnTop?: string;
-  floatOpacity: number;
-  floatVisible: boolean;
-  floatEffect: FloatEffect;
   themeMode: "system" | "light" | "dark";
   lightPreset: string;
   darkPreset: string;
@@ -341,16 +328,13 @@ export type Analytics = {
   totalTokens: string;
   avgCachePct: string;
   bySub: AnalyticsEntry[];
+  byAgent: AnalyticsEntry[];
   byModel: AnalyticsEntry[];
   bars: { label: string; ratio: number; value: string; hasData: boolean }[];
 };
 
 export const api = {
   snapshot: () => invoke<Snapshot>("get_snapshot"),
-  floatingWidgetSnapshot: () =>
-    invoke<{ subscriptions: Subscription[]; settings: Settings }>(
-      "get_floating_widget_snapshot"
-    ),
   settings: () => invoke<Settings>("get_settings"),
   checkForUpdates: () => invoke<UpdateInfo>("check_for_updates"),
   getAvailableUpdate: () => invoke<UpdateInfo | null>("get_available_update"),
@@ -363,6 +347,8 @@ export const api = {
     invoke<string>("set_lock_auxiliary_model", { agentId, enabled }),
   setThinkingLevelMappings: (agentId: string, mappings: ThinkingLevelMappings) =>
     invoke<string>("set_thinking_level_mappings", { agentId, mappings }),
+  setThinkingAutoMap: (agentId: string, enabled: boolean) =>
+    invoke<string>("set_thinking_auto_map", { agentId, enabled }),
   toggleModelBinding: (agentId: string, subId: string, modelId: string) =>
     invoke<string>("toggle_model_binding", { agentId, subId, modelId }),
   toggleAllModelsForSub: (agentId: string, subId: string) =>
@@ -517,12 +503,7 @@ export const api = {
   gatewayStart: () => invoke<string>("gateway_start"),
   gatewayStop: () => invoke<string>("gateway_stop"),
   gatewayRunning: () => invoke<boolean>("gateway_running"),
-  toggleFloatingWidget: () => invoke<boolean>("toggle_floating_widget"),
-  setFloatingAlwaysOnTop: (alwaysOnTop: boolean) =>
-    invoke<boolean>("set_floating_always_on_top", { alwaysOnTop }),
   openLogDir: () => invoke<string>("open_log_directory"),
-  setFloatingOpacity: (opacity: number) =>
-    invoke<number>("set_floating_opacity", { opacity }),
   openBackupDir: () => invoke<string>("open_backup_directory"),
 
   getCloudSyncState: () => invoke<CloudSyncState>("get_cloud_sync_state"),

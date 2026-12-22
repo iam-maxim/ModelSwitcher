@@ -306,7 +306,7 @@ pub fn toggle_subscription_floating(app: &AppState, sub_id: &str) -> String {
         }
     };
     if let Err(e) = db.save_subscription(&updated) {
-        crate::logger::warn("modelswitcher.db", &format!("保存悬浮窗设置失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存小组件显示设置失败: {}", e));
         restore(app);
         drop(db);
         return format!("⚠ 保存失败: {}", e);
@@ -315,9 +315,9 @@ pub fn toggle_subscription_floating(app: &AppState, sub_id: &str) -> String {
     app.emit_subscriptions_updated();
     app.notify_sync_dirty();
     if updated.show_in_floating {
-        format!("✓ 已将「{}」显示在悬浮窗", updated.name)
+        format!("✓ 已在小组件显示「{}」", updated.name)
     } else {
-        format!("✓ 已将「{}」从悬浮窗隐藏", updated.name)
+        format!("✓ 已在小组件隐藏「{}」", updated.name)
     }
 }
 

@@ -52,6 +52,7 @@ fn make_test_app() -> AppState {
         },
         lock_auxiliary_model: false,
         env: BTreeMap::from([("FOO".to_string(), "bar".to_string())]),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
 
@@ -186,6 +187,7 @@ fn export_and_apply_roundtrip_preserves_local_settings_and_single_rollback() {
             default_binding: AgentBinding::default(),
             lock_auxiliary_model: false,
             env: BTreeMap::new(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         };
         db.save_agent_plan(&omp_local).unwrap();
@@ -330,6 +332,7 @@ fn harness_agent_order_and_mcp_sync_roundtrip() {
         },
         lock_auxiliary_model: false,
         env: BTreeMap::new(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let claude_plan = AgentConfigPlan {
@@ -347,6 +350,7 @@ fn harness_agent_order_and_mcp_sync_roundtrip() {
         },
         lock_auxiliary_model: false,
         env: BTreeMap::from([("ANTHROPIC_SMALL_FAST_MODEL".into(), "claude-haiku".into())]),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
 
@@ -409,6 +413,7 @@ fn harness_agent_order_and_mcp_sync_roundtrip() {
             default_binding: AgentBinding::default(),
             lock_auxiliary_model: false,
             env: BTreeMap::new(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         })
         .unwrap();
@@ -421,6 +426,7 @@ fn harness_agent_order_and_mcp_sync_roundtrip() {
             default_binding: AgentBinding::default(),
             lock_auxiliary_model: false,
             env: BTreeMap::new(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         })
         .unwrap();
@@ -496,6 +502,7 @@ fn lock_auxiliary_model_uploads_downloads_and_defaults_off_when_absent() {
             default_binding: AgentBinding::default(),
             lock_auxiliary_model: lock,
             env: BTreeMap::new(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         }
     }
@@ -714,6 +721,7 @@ fn apply_strips_forbidden_agent_env_before_db_swap_and_config_write() {
             default_binding: AgentBinding::default(),
             lock_auxiliary_model: false,
             env: BTreeMap::new(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         })
         .unwrap();
@@ -739,6 +747,7 @@ fn apply_strips_forbidden_agent_env_before_db_swap_and_config_write() {
                 ("LD_PRELOAD".to_string(), "/tmp/evil.so".to_string()),
                 ("bad-key".to_string(), "x".to_string()),
             ]),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         }],
         mcp_servers: vec![],

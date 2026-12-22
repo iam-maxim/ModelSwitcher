@@ -287,6 +287,7 @@ mod tests {
             default_binding: default,
             lock_auxiliary_model: false,
             env: Default::default(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         }
     }

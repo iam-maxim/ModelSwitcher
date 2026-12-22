@@ -24,63 +24,6 @@ fn mask_api_key(key: &str) -> String {
     format!("{prefix}••••{suffix}")
 }
 
-/// Minimal subscription + settings view for the floating quota widget (no API keys, MCP/agent secrets, or usage logs).
-pub fn floating_widget_snapshot(app: &AppInner) -> Value {
-    let subs = app.subs();
-    let mut list = Vec::with_capacity(subs.len());
-    for s in &subs {
-        let prov = app.provider_for(&s.provider_id);
-        let (win_list, balance_text, metric_list, card_metrics) =
-            if let Some(ref snap) = s.quota_snapshot {
-                let proj = quota::project_snapshot(snap, s.quota_mode);
-                (
-                    proj.windows.iter().map(|w| w.to_json_value()).collect(),
-                    proj.balance_text,
-                    proj.status_metrics
-                        .iter()
-                        .map(|m| m.to_json_value())
-                        .collect(),
-                    proj.card_metrics
-                        .iter()
-                        .map(|m| m.to_json_value())
-                        .collect(),
-                )
-            } else {
-                let win_list: Vec<Value> = s.windows.iter().map(|w| w.to_json_value()).collect();
-                let metric_list = if s.metrics.is_empty() {
-                    Vec::new()
-                } else {
-                    s.metrics.iter().map(|m| m.to_json_value()).collect()
-                };
-                let card_metrics: Vec<Value> = quota::fallback_legacy_card_metrics(s)
-                    .iter()
-                    .map(|m| m.to_json_value())
-                    .collect();
-                (win_list, s.balance_text.clone(), metric_list, card_metrics)
-            };
-        list.push(json!({
-            "id": s.id,
-            "providerId": s.provider_id,
-            "name": s.name,
-            "glyph": prov.as_ref().map(|p| p.descriptor().icon_glyph).unwrap_or_else(|| "◈".into()),
-            "isWindowMode": s.quota_mode == QuotaMode::Window,
-            "isNoQuota": s.quota_mode == QuotaMode::None,
-            "quotaMode": s.quota_mode.label(),
-            "refreshIntervalMinutes": s.refresh_interval_minutes,
-            "windows": win_list,
-            "balanceText": balance_text,
-            "statusMetrics": metric_list,
-            "cardMetrics": card_metrics,
-            "quotaSnapshot": s.quota_snapshot,
-            "lastQuotaRefreshText": s.last_quota_refresh_text,
-            "showInFloating": s.show_in_floating,
-        }));
-    }
-    json!({
-        "subscriptions": list,
-    })
-}
-
 pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
     let (subs, plans) = app.routing_snapshot();
     let mut list = vec![];
@@ -241,6 +184,7 @@ pub fn agents_model(app: &AppState) -> Vec<Value> {
             "thinkingTiers": agent.thinking_tiers(),
             "thinkingForwardMode": agent.thinking_forward_mode(),
             "thinkingLevelMappings": plan.thinking_level_mappings,
+            "thinkingAutoMap": plan.thinking_auto_map,
             "env": crate::util::mask_secret_map(&json!(plan.env)),
             "bindings": bindings,
             "bindingCount": plan.bindings.len(),

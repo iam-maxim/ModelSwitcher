@@ -26,6 +26,7 @@ fn router_resolves_claude_desktop_alias_with_1m_suffix() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let cd = agents::registry().get("claude-desktop").unwrap();
@@ -90,6 +91,7 @@ fn router_resolves_disambiguated_duplicate_models_across_subscriptions() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let dsh = agents::registry().get("dsh").unwrap();
@@ -297,6 +299,7 @@ async fn e2e_gateway_codex_responses_to_anthropic_upstream() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -400,6 +403,7 @@ async fn e2e_health_probe_keeps_resolved_binding_instead_of_default() {
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![default_sub, probe_sub], vec![plan]);
@@ -471,6 +475,7 @@ async fn e2e_claude_desktop_api_hello_probe_is_answered_locally() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -533,6 +538,7 @@ async fn e2e_gateway_anthropic_client_to_openai_chat_streaming() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -602,6 +608,7 @@ async fn e2e_gateway_same_protocol_anthropic_fast_path_lossless() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -666,6 +673,7 @@ async fn gateway_antigravity_openai_stream_with_image_to_openai_chat() {
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -788,6 +796,7 @@ async fn gateway_pi_route_chat_and_responses() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_chat, sub_resp], vec![plan]);
@@ -900,6 +909,7 @@ async fn e2e_claude_desktop_same_session_model_switch_routes_and_records_new_mod
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_a, sub_b], vec![plan]);
@@ -1026,6 +1036,7 @@ async fn e2e_claude_desktop_single_turn_toolless_probe_redirects_to_default() {
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![default_sub, haiku_sub], vec![plan]);
@@ -1113,6 +1124,7 @@ async fn e2e_opencode_same_session_header_model_switch_is_not_locked() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_a, sub_b], vec![plan]);
@@ -1230,6 +1242,7 @@ async fn e2e_antigravity_toolless_small_probe_redirects_to_default_while_model_s
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_a, sub_b], vec![plan]);
@@ -1390,6 +1403,7 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_default.clone(), sub_target], vec![plan.clone()]);
@@ -1468,6 +1482,7 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app2 = crate::state::AppInner::new_in_memory(vec![sub_def_title, sub_haiku], vec![plan2]);
@@ -1540,6 +1555,7 @@ async fn e2e_antigravity_openai_availability_probe_keeps_target_binding() {
         default_binding: AgentBinding { sub_id: "sub_ag_a".into(), model_id: "model-a".into() },
         lock_auxiliary_model: true,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub_a, sub_b], vec![plan]);
@@ -1628,6 +1644,7 @@ async fn e2e_antigravity_thinking_mapping_rewrites_extra_to_model_max() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -1692,6 +1709,7 @@ async fn e2e_antigravity_thinking_mapping_absent_keeps_body_unchanged() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -1753,6 +1771,7 @@ async fn e2e_antigravity_variant_suffix_is_normalized_before_routing() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -1817,6 +1836,7 @@ async fn e2e_claude_desktop_anthropic_to_chat_mapping_survives_translation() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -1882,6 +1902,7 @@ async fn e2e_opencode_thinking_mapping_rewrites_tier() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -1956,6 +1977,7 @@ async fn e2e_anthropic_explicit_off_mapping_removes_thinking() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -2025,6 +2047,7 @@ async fn e2e_antigravity_custom_model_id_ending_in_high_is_not_stripped() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: false,
         thinking_level_mappings: mappings,
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -2080,6 +2103,7 @@ async fn gateway_command_provider_always_sends_commandcode_session_id() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);

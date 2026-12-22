@@ -101,8 +101,8 @@ impl Db {
         {
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO agent_plans
-                 (agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                 (agent_id, enabled, route_mode, bindings_json, default_sub_id, default_model_id, env_json, lock_auxiliary_model, thinking_level_mappings_json, thinking_auto_map)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             )?;
             let mut seen_agents = std::collections::HashSet::new();
             for p in plans {
@@ -122,6 +122,7 @@ impl Db {
                     env,
                     if p.lock_auxiliary_model { 1 } else { 0 },
                     mappings,
+                    if p.thinking_auto_map { 1 } else { 0 },
                 ])?;
             }
             for ag in crate::agents::registry().all() {
@@ -138,6 +139,7 @@ impl Db {
                         "{}",
                         0i64,
                         "{}",
+                        1i64,
                     ])?;
                 }
             }

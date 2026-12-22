@@ -50,13 +50,6 @@ export function notifyThemeChanged() {
   emit(THEME_EVENT).catch(() => {});
 }
 
-export const WIDGET_MODE_EVENT = "modelswitcher-widget-mode";
-
-export function notifyWidgetModeChanged() {
-  window.dispatchEvent(new Event(WIDGET_MODE_EVENT));
-  emit(WIDGET_MODE_EVENT).catch(() => {});
-}
-
 function systemPrefersDark() {
   return (
     typeof window !== "undefined" &&
@@ -256,4 +249,3 @@ export function useThemeSettings() {
   void darkPref;
   return { settings, refresh, config: buildThemeConfig(settings) };
 }
-

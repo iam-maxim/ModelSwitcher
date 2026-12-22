@@ -28,11 +28,6 @@ pub const SYNCED_SETTING_KEYS: &[&str] = &[
     "highContrast",
     "customAccent",
     "uiAnimations",
-    "floatOpacity",
-    "floatVisible",
-    "floatAlwaysOnTop",
-    "floatEffect",
-    "winWidgetMode",
 ];
 
 pub fn is_synced_setting_key(key: &str) -> bool {

@@ -11,8 +11,6 @@ import {
   List,
   Menu,
   Segmented,
-  Select,
-  Slider,
   Space,
   Switch,
   Tag,
@@ -21,9 +19,9 @@ import {
 } from "antd";
 import { HolderOutlined } from "@ant-design/icons";
 import { useSnapshot, useToast, useUpdater } from "../store";
-import { api, FLOAT_EFFECTS } from "../api";
+import { api } from "../api";
 import { openReleasePage } from "../utils/openRelease";
-import { accentPalette, notifyThemeChanged, notifyWidgetModeChanged } from "../theme";
+import { accentPalette, notifyThemeChanged } from "../theme";
 import { CollapsibleSidebar, SurfaceCard } from "../components/ui";
 import CloudSyncSection from "../components/CloudSyncSection";
 import {
@@ -40,12 +38,9 @@ const CATEGORIES = [
   { key: "1", label: "外观与颜色" },
   { key: "2", label: "本地路由网关" },
   { key: "3", label: "安全与备份" },
-  { key: "4", label: "桌面伴侣" },
+  { key: "4", label: "桌面小组件" },
   { key: "5", label: "插件与关于" },
 ];
-
-const IS_WINDOWS =
-  typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 function SettingRow({
   label,
@@ -90,8 +85,6 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
   const { token } = theme.useToken();
   const [category, setCategory] = useState("0");
   const [port, setPort] = useState<number | null>(settings.gatewayPort ?? 18080);
-  const [floatOpacity, setFloatOpacity] = useState(settings.floatOpacity ?? 1);
-  const draggingOpacityRef = useRef(false);
   const [appVersion, setAppVersion] = useState("");
   const [showBuildTime, setShowBuildTime] = useState(false);
   const versionClicks = useRef(initialVersionClickState);
@@ -132,12 +125,6 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
       setPort(settings.gatewayPort);
     }
   }, [settings.gatewayPort]);
-
-  useEffect(() => {
-    if (settings.floatOpacity !== undefined && !draggingOpacityRef.current) {
-      setFloatOpacity(settings.floatOpacity);
-    }
-  }, [settings.floatOpacity]);
 
   // Drag-and-drop reorder state for widget subscription order (mirrors AgentsPage).
   const [draggingIdx, setDraggingIdx] = useState(-1);
@@ -192,7 +179,7 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
   };
 
   const orderedWidgetSubs = useMemo(() => {
-    // 不查询额度（quotaMode=none）的供应商不会出现在小组件与悬浮窗中，列表里也不展示以免误会
+    // 不查询额度（quotaMode=none）的供应商不会出现在小组件中，列表里也不展示以免误会
     const visible = subscriptions.filter((s) => s.showInFloating !== false && s.quotaMode !== "none");
     const order = optimisticOrder ?? settings.widgetSubOrder ?? [];
     if (order.length === 0) return visible;
@@ -235,9 +222,6 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
         key === "uiAnimations"
       ) {
         notifyThemeChanged();
-      }
-      if (key === "winWidgetMode") {
-        notifyWidgetModeChanged();
       }
       return !msg || !msg.startsWith("⚠");
     } catch (e) {
@@ -465,71 +449,8 @@ export default function SettingsPage({ sidebarOpen }: { sidebarOpen: boolean }) 
       case "4":
         return (
           <>
-            <Title level={4} style={{ marginTop: 0 }}>桌面伴侣</Title>
-            <Paragraph type="secondary">配置 macOS 小组件与桌面悬浮窗的展示顺序及样式。</Paragraph>
-            <SettingRow
-              label="显示悬浮窗"
-              description="显示或隐藏「AI 额度总览」悬浮窗（与顶部悬浮窗总览按钮等效）"
-            >
-              <Switch
-                checked={settings.floatVisible}
-                onChange={(v) => saveSetting("floatVisible", String(v))}
-              />
-            </SettingRow>
-            <SettingRow
-              label="悬浮窗透明度"
-              description="调整「AI 额度总览」悬浮窗的整体不透明度"
-            >
-              <Flex align="center" gap={8} style={{ width: 220 }}>
-                <Slider
-                  min={20}
-                  max={100}
-                  step={5}
-                  value={Math.round(floatOpacity * 100)}
-                  tooltip={{ formatter: (v) => `${v}%` }}
-                  onChange={(v) => {
-                    // 拖动过程中只实时更新预览，不弹提示（避免每个刻度都 toast）
-                    draggingOpacityRef.current = true;
-                    const opacity = v / 100;
-                    setFloatOpacity(opacity);
-                    void api.setFloatingOpacity(opacity).catch(() => {});
-                  }}
-                  onChangeComplete={(v) => {
-                    // 鼠标松开后仅刷新并提示一次（setFloatingOpacity 已持久化）
-                    draggingOpacityRef.current = false;
-                    void api
-                      .setFloatingOpacity(v / 100)
-                      .then(() => {
-                        toast(`✓ 悬浮窗透明度已设为 ${v}%`);
-                        return reload();
-                      })
-                      .catch((e) => toast(`⚠ 设置悬浮窗透明度失败: ${String(e)}`));
-                  }}
-                  style={{ flex: 1 }}
-                />
-                <Text type="secondary" style={{ fontSize: 12, width: 38, textAlign: "right" }}>
-                  {Math.round(floatOpacity * 100)}%
-                </Text>
-              </Flex>
-            </SettingRow>
-            {IS_WINDOWS && (
-              <SettingRow
-                label="悬浮窗背景材质"
-                description="Windows 11 原生 DWM 材质：Acrylic 为半透明模糊，Mica 为偏不透明的壁纸质感"
-              >
-                <Select
-                  value={settings.floatEffect}
-                  style={{ width: 220 }}
-                  options={[
-                    { value: FLOAT_EFFECTS.ACRYLIC, label: "Acrylic（亚克力 · 半透明模糊）" },
-                    { value: FLOAT_EFFECTS.MICA, label: "Mica（壁纸质感）" },
-                    { value: FLOAT_EFFECTS.MICA_ALT, label: "Mica Alt（壁纸质感 · 更强）" },
-                    { value: FLOAT_EFFECTS.NONE, label: "关闭（普通半透明）" },
-                  ]}
-                  onChange={(v) => saveSetting("floatEffect", v, "✓ 已切换悬浮窗背景材质")}
-                />
-              </SettingRow>
-            )}
+            <Title level={4} style={{ marginTop: 0 }}>桌面小组件</Title>
+            <Paragraph type="secondary">配置 macOS 小组件的展示顺序及样式。</Paragraph>
             <SettingRow
               label="macOS 小组件单条进度条"
               description="StepFun 等仅有一个进度条的账号在桌面小组件中的宽度"

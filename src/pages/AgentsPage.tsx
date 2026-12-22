@@ -15,7 +15,7 @@ import {
   Typography,
   theme as antdTheme,
 } from "antd";
-import { EyeOutlined, UndoOutlined, UpOutlined } from "@ant-design/icons";
+import { DownOutlined, EyeOutlined, FileTextOutlined, UndoOutlined } from "@ant-design/icons";
 import { useSelection, useSnapshot } from "../store";
 import { BrandAvatar, CollapsibleSidebar, Pill, SurfaceCard } from "../components/ui";
 import { SIDEBAR_DARK_BG, isDarkMode } from "../theme";
@@ -315,7 +315,7 @@ export default function AgentsPage({
                   </Text>
                   <Dropdown
                     trigger={["click"]}
-                    placement="bottomRight"
+                    placement="bottomLeft"
                     menu={{
                       items: [
                         { key: "preview", icon: <EyeOutlined />, label: "预览文件" },
@@ -332,8 +332,8 @@ export default function AgentsPage({
                       },
                     }}
                   >
-                    <Button size="small" type="primary" ghost style={{ borderRadius: 6 }}>
-                      配置文件 <UpOutlined style={{ fontSize: 10 }} />
+                    <Button size="small" icon={<FileTextOutlined />} style={{ borderRadius: 6 }}>
+                      配置文件 <DownOutlined style={{ fontSize: 10 }} />
                     </Button>
                   </Dropdown>
                 </Flex>

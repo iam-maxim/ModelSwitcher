@@ -231,7 +231,7 @@ public final class SharedStore: @unchecked Sendable {
 
     // MARK: - ModelSwitcher Synced State
 
-    public func loadModelSwitcherState() -> (accounts: [AccountConfig], snapshots: [UUID: QuotaSnapshot], updatedAt: Date, floatVisible: Bool)? {
+    public func loadModelSwitcherState() -> (accounts: [AccountConfig], snapshots: [UUID: QuotaSnapshot], updatedAt: Date)? {
         lock.lock()
         let raw = defaults?.string(forKey: modelSwitcherStateKey)
         lock.unlock()
@@ -330,7 +330,7 @@ public final class SharedStore: @unchecked Sendable {
             )
         }
 
-        return (accounts, snapshots, updatedAt, payload.floatVisible ?? true)
+        return (accounts, snapshots, updatedAt)
     }
 
     private func parseResetDate(_ raw: String) -> Date? {
@@ -399,7 +399,6 @@ private struct ModelSwitcherWidgetPayload: Codable {
     let updatedAtEpochMs: Int64
     let quotaDisplayMode: String
     let widgetBarWidthStyle: String?
-    let floatVisible: Bool?  // New field: controls desktop widget visibility
     let items: [ModelSwitcherWidgetItem]
 }
 

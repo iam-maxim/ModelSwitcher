@@ -1,6 +1,5 @@
 //! Main window, silent start, and the menu-bar tray.
 
-use super::float::toggle_floating_widget;
 #[cfg(target_os = "macos")]
 use super::misc::set_dock_icon_visible;
 use crate::settings::get_setting;
@@ -15,13 +14,6 @@ pub fn show_main_window(app: &tauri::AppHandle) {
         let _ = win.unminimize();
         let _ = win.set_focus();
     }
-}
-
-pub fn toggle_float_window(app: &tauri::AppHandle) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let _ = toggle_floating_widget(app, state.inner());
 }
 
 /// Silent start: keep the app in the menu bar only, no main window.
@@ -41,12 +33,9 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
 
     let open = MenuItemBuilder::with_id("tray_open", "打开窗口").build(app)?;
-    let float_toggle =
-        MenuItemBuilder::with_id("tray_float_toggle", "显示/隐藏悬浮窗总览").build(app)?;
     let quit = MenuItemBuilder::with_id("tray_quit", "退出").build(app)?;
     let menu = MenuBuilder::new(app)
         .item(&open)
-        .item(&float_toggle)
         .separator()
         .item(&quit)
         .build()?;
@@ -69,7 +58,6 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .tooltip("ModelSwitcher")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray_open" => show_main_window(app),
-            "tray_float_toggle" => toggle_float_window(app),
             "tray_quit" => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.gateway.stop();

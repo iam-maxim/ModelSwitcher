@@ -335,6 +335,29 @@ pub fn set_thinking_level_mappings(
     }
 }
 
+pub fn set_thinking_auto_map(
+    app: &AppState,
+    agent_id: &str,
+    enabled: bool,
+) -> Result<String, String> {
+    let agent = agents::registry().get(agent_id).ok_or("未知 Agent")?;
+    if agent.thinking_tiers().is_empty() {
+        return Err("该 Agent 不支持思考档位映射".into());
+    }
+    edit_and_save_plan(app, agent_id, true, move |_subs, plan| {
+        if plan.thinking_auto_map == enabled {
+            return Ok(None);
+        }
+        plan.thinking_auto_map = enabled;
+        Ok(Some(()))
+    })?;
+    Ok(if enabled {
+        "✓ 已开启自动映射思考档位".to_string()
+    } else {
+        "✓ 已关闭自动映射思考档位，可手动设置".to_string()
+    })
+}
+
 /// 级联清理指向已失效 `optionId` 的映射条目（订阅池移除某档位时调用）。
 /// 返回是否有改动。
 pub fn prune_thinking_mappings_for_level(

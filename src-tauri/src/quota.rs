@@ -155,7 +155,7 @@ pub fn project_snapshot(snapshot: &QuotaSnapshot, quota_mode: QuotaMode) -> Quot
         }
     }
 
-    // 4. Project concise card metrics (used by PoolPage cards, FloatingWidget, WidgetKit).
+    // 4. Project concise card metrics (used by PoolPage cards and WidgetKit).
     let card_metrics = if quota_mode == QuotaMode::None {
         vec![]
     } else {

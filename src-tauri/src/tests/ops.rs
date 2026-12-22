@@ -14,6 +14,7 @@ fn model_edits_refresh_only_enabled_agent_configs() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(
@@ -48,6 +49,7 @@ fn agent_env_is_persisted_and_normalized() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     plan.env.insert("FOO".into(), "bar".into());
@@ -162,6 +164,7 @@ fn disabled_agent_allows_model_binding_edits_without_writing_config() {
         default_binding: AgentBinding::default(),
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -246,6 +249,7 @@ fn mcp_selection_syncs_even_when_agent_disabled() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -313,6 +317,7 @@ fn disabled_agent_route_mode_persists_and_applies_on_enable() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -371,6 +376,7 @@ fn ops_reset_agent_to_default_disables_plan_and_reads_current_file() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let app = crate::state::AppInner::new_in_memory(vec![sub], vec![plan]);
@@ -454,6 +460,7 @@ fn preview_agent_config_matches_written_file_with_mcp() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let codex_plan = AgentConfigPlan {
@@ -471,6 +478,7 @@ fn preview_agent_config_matches_written_file_with_mcp() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
 
@@ -811,6 +819,7 @@ fn thinking_level_mappings_roundtrip_and_prune() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
     let db = crate::storage::Db::open_in_memory().unwrap();
@@ -824,6 +833,7 @@ fn thinking_level_mappings_roundtrip_and_prune() {
     tiers.insert("xhigh".into(), "max".into());
     mappings.insert("sub_glm::glm-5.4".into(), tiers);
     db.save_agent_plan(&AgentConfigPlan {
+        thinking_auto_map: true,
         thinking_level_mappings: mappings.clone(),
         ..plan.clone()
     })
@@ -876,6 +886,7 @@ fn thinking_level_mappings_roundtrip_and_prune() {
             },
             lock_auxiliary_model: false,
             env: Default::default(),
+            thinking_auto_map: true,
             thinking_level_mappings: Default::default(),
         }],
     );
@@ -942,6 +953,7 @@ fn antigravity_config_projects_thinking_mappings() {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
+        thinking_auto_map: true,
         thinking_level_mappings: mappings,
     };
     let ctx = agents::PlanCtx {

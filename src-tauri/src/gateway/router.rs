@@ -37,7 +37,12 @@ pub fn resolve_route(
         if p.agent_id != agent_id {
             continue;
         }
-        if !p.thinking_level_mappings.is_empty() {
+        if p.thinking_auto_map {
+            let tiers = agent.thinking_tiers();
+            if !tiers.is_empty() {
+                thinking_mappings = Some(crate::agents::automatic_thinking_mappings(p, subs, &tiers));
+            }
+        } else if !p.thinking_level_mappings.is_empty() {
             thinking_mappings = Some(p.thinking_level_mappings.clone());
         }
         let ordered = ordered_bindings_default_first(p);

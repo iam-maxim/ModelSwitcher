@@ -63,6 +63,10 @@ export function AgentThinkingSection({ agent, subscriptions, onOpenPool }: {
       tiers={agent.thinkingTiers ?? []}
       mappings={mappings}
       routeMode={agent.routeMode === "proxy" ? "proxy" : "direct"}
+      autoMapping={agent.thinkingAutoMap}
+      onAutoMappingChange={(enabled) => {
+        void run(() => api.setThinkingAutoMap(agent.id, enabled));
+      }}
       onChange={commit}
       onOpenPool={onOpenPool}
     />

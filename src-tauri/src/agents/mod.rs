@@ -24,6 +24,7 @@ pub mod zcode;
 pub use detect::{application_exists, command_exists};
 pub use thinking::{
     canonical_thinking_tiers, claude_thinking_tiers, default_read_incoming_thinking,
+    automatic_thinking_mappings,
     HarnessThinkingTier, IncomingThinking, ThinkingForwardMode,
 };
 pub use probe::BackgroundProbeKind;

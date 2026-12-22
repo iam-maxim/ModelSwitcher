@@ -119,6 +119,7 @@ pub fn compute_analytics_at(
     let mut total_cache_reqs = 0i64;
 
     let mut by_sub = MapAgg::default();
+    let mut by_agent = MapAgg::default();
     let mut by_model = MapAgg::default();
     let mut by_date = MapAgg::default();
     let mut by_hour: Vec<Agg> = vec![Agg::default(); 24];
@@ -174,6 +175,18 @@ pub fn compute_analytics_at(
         if counts_for_cache {
             sum_cache += cpct;
             total_cache_reqs = total_cache_reqs.saturating_add(1);
+        }
+
+        {
+            let e = by_agent.entry(ag.to_string());
+            e.reqs = e.reqs.saturating_add(1);
+            e.input = e.input.saturating_add(in_t);
+            e.output = e.output.saturating_add(out_t);
+            e.cost += cost;
+            if counts_for_cache {
+                e.cache_sum += cpct;
+                e.cache_reqs = e.cache_reqs.saturating_add(1);
+            }
         }
 
         let sub_name = {
@@ -254,6 +267,7 @@ pub fn compute_analytics_at(
     };
 
     let by_sub_list: Vec<Value> = by_sub.0.iter().map(|(k, v)| to_entry(k, v)).collect();
+    let by_agent_list: Vec<Value> = by_agent.0.iter().map(|(k, v)| to_entry(k, v)).collect();
     let by_model_list: Vec<Value> = by_model.0.iter().map(|(k, v)| to_entry(k, v)).collect();
 
     let mut bars = vec![];
@@ -333,7 +347,33 @@ pub fn compute_analytics_at(
         "totalTokens": format_tokens(total_tokens),
         "avgCachePct": format!("{:.1}%", if total_cache_reqs > 0 { sum_cache / total_cache_reqs as f64 } else { 0.0 }),
         "bySub": by_sub_list,
+        "byAgent": by_agent_list,
         "byModel": by_model_list,
         "bars": bars,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn by_agent_contains_only_harnesses_with_data_in_range() {
+        let logs = vec![
+            json!({"agent":"omp","date":"2026-12-22","input":"10","output":"5","cost":"0.1"}),
+            json!({"agent":"dsh","date":"2026-12-21","input":"20","output":"5","cost":"0.2"}),
+            json!({"agent":"old","date":"2026-12-01","input":"100","output":"5","cost":"1.0"}),
+        ];
+        let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let result = compute_analytics_at(&logs, "all", 2, "today", today);
+        let agents = result["byAgent"].as_array().unwrap();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0]["name"], "omp");
+
+        let filtered = compute_analytics_at(&logs, "dsh", 2, "7", today);
+        let agents = filtered["byAgent"].as_array().unwrap();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0]["name"], "dsh");
+    }
 }

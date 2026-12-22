@@ -371,6 +371,9 @@ pub struct AgentConfigPlan {
     pub lock_auxiliary_model: bool,
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
+    /// 开启时按模型原生档位与 Harness 档位自动匹配；关闭后使用手动映射。
+    #[serde(default = "default_thinking_auto_map")]
+    pub thinking_auto_map: bool,
     /// 思考档位映射：`bindingKey（"subId::modelId"） -> tierId -> optionId`。
     /// 仅支持思考档位映射的 Agent 消费（见 `Agent::thinking_tiers`）；serde 缺省为空表。
     #[serde(default)]
@@ -383,6 +386,10 @@ fn default_route_mode() -> String {
 }
 fn default_gateway_port() -> u16 {
     18080
+}
+
+fn default_thinking_auto_map() -> bool {
+    true
 }
 
 pub fn ordered_bindings_default_first(plan: &AgentConfigPlan) -> Vec<AgentBinding> {
