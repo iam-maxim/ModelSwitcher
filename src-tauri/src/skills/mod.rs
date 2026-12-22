@@ -12,8 +12,11 @@ mod tests;
 
 pub use install::{check_updates, install_skills, update_skills};
 pub use meta::{skill_version, validate_skill_id};
-pub use registry::{delete_skill_files, scan_and_migrate, set_enabled_for_agent, skill_agents};
-pub use remote::search_skills_sh;
+pub use registry::{
+    delete_skill_files, scan_and_migrate, set_enabled_for_agent, set_remote_description,
+    should_sync_remote_description, skill_agents,
+};
+pub use remote::{fetch_skill_sh_description, search_skills_sh};
 
 pub struct ScanResult {
     pub skills: Vec<serde_json::Value>,

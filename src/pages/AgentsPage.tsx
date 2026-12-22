@@ -24,6 +24,7 @@ import { AgentThinkingSection } from "../components/agents/AgentThinkingSection"
 import { AgentSidebarList } from "../components/agents/AgentSidebarList";
 import { ModelPickerPanel } from "../components/agents/ModelPickerPanel";
 import { CallOrderPanel } from "../components/agents/CallOrderPanel";
+import { sortAgentsForDisplay } from "../utils/agentOrder";
 
 const { Text, Title } = Typography;
 
@@ -86,16 +87,7 @@ export default function AgentsPage({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
 
-  const sorted = useMemo(
-    () =>
-      [...agents].sort(
-        (a, b) =>
-          Number(b.installed) - Number(a.installed) ||
-          Number(b.enabled) - Number(a.enabled) ||
-          a.name.toLowerCase().localeCompare(b.name.toLowerCase())
-      ),
-    [agents]
-  );
+  const sorted = useMemo(() => sortAgentsForDisplay(agents), [agents]);
 
   // Sidebar list split into 3 groups: 已启用 / 未启用 / 未安装 so items move
   // cleanly across dividers as agents are installed or toggled.

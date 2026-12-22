@@ -18,6 +18,7 @@ import { api, type SkillSearchResult } from "../api";
 import { Icon } from "../components/Icon";
 import { Collapsible, Pill, staggerDelay, toHex } from "../components/ui";
 import { cardSurface, isDarkMode } from "../theme";
+import { sortAgentsForDisplay } from "../utils/agentOrder";
 
 const { Text, Title } = Typography;
 
@@ -25,7 +26,7 @@ export default function SkillsPage() {
   const { token } = theme.useToken();
   const offIconColor = toHex(token.colorTextSecondary, token.colorBgBase);
   const { settings, skills, agents, centralSkillsDir, run, reload } = useSnapshot();
-  const skillAgents = agents.filter((a) => a.installed);
+  const skillAgents = sortAgentsForDisplay(agents).filter((a) => a.installed);
   const toast = useToast();
   const surface = cardSurface(isDarkMode(settings), !!settings.highContrast, token);
   const [query, setQuery] = useState("");

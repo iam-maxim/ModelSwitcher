@@ -3,7 +3,7 @@
 use super::fs_ops::{copy_dir_recursive, link_dir, link_points_to, remove_symlink};
 use super::git::run_git;
 use super::install::validate_repo_dir_in_repos_root;
-use super::meta::{parse_frontmatter, read_meta, validate_skill_id};
+use super::meta::{parse_frontmatter, read_meta, validate_skill_id, write_meta};
 use super::ScanResult;
 use crate::agents;
 use crate::paths::{central_skills_dir, expand_home};
@@ -16,6 +16,16 @@ fn agents_with_skills() -> Vec<(String, String, String)> {
         .filter(|a| !a.skills_dir.is_empty())
         .map(|a| (a.id, a.display_name, a.skills_dir))
         .collect()
+}
+
+/// 本地扫描目录：各 Harness 的用户级目录，以及跨 Harness 全局目录。
+fn skill_scan_dirs() -> Vec<String> {
+    let mut dirs: Vec<String> = agents_with_skills()
+        .into_iter()
+        .map(|(_, _, dir)| dir)
+        .collect();
+    dirs.push("~/.agents/skills".to_string());
+    dirs
 }
 
 pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
@@ -33,7 +43,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
         );
     }
 
-    for (_id, _name, skills_dir) in agents_with_skills() {
+    for skills_dir in skill_scan_dirs() {
         let agent_dir = expand_home(&skills_dir);
         if !agent_dir.exists() {
             continue;
@@ -189,8 +199,14 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                 );
                 continue;
             }
-            let (parsed_name, desc) = parse_frontmatter(&dir);
             let meta = read_meta(&dir);
+            let (parsed_name, local_desc) = parse_frontmatter(&dir);
+            let desc = meta
+                .get("description")
+                .and_then(|v| v.as_str())
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or(&local_desc)
+                .to_string();
             let mut source = meta
                 .get("source")
                 .and_then(|v| v.as_str())
@@ -299,7 +315,7 @@ pub fn set_enabled_for_agent(skill_id: &str, agent_id: &str, enabled: bool) -> R
 pub fn delete_skill_files(skill_id: &str) -> Result<(), String> {
     let skill_id = validate_skill_id(skill_id)?;
     let central_path = central_skills_dir().join(skill_id);
-    for (_aid, _an, sdir) in agents_with_skills() {
+    for sdir in skill_scan_dirs() {
         let link_path = expand_home(&sdir).join(skill_id);
         let is_link = link_path
             .symlink_metadata()
@@ -326,4 +342,41 @@ pub fn skill_agents() -> Vec<Value> {
         })
         .map(|(id, name, dir)| json!({"id": id, "name": name, "skillsDir": dir}))
         .collect()
+}
+
+/// 外部安装且尚未尝试同步描述的 Skill 才需要联网更新。
+pub fn should_sync_remote_description(skill_id: &str) -> bool {
+    let Ok(skill_id) = validate_skill_id(skill_id) else {
+        return false;
+    };
+    let meta = read_meta(&central_skills_dir().join(skill_id));
+    meta.get("source")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .is_empty()
+        && meta.get("remoteDescriptionChecked").and_then(|v| v.as_bool()) != Some(true)
+}
+
+/// 记录一次远端描述同步尝试；有描述时同时写入本地元数据供后续扫描复用。
+pub fn set_remote_description(skill_id: &str, description: Option<&str>) -> Result<(), String> {
+    let skill_id = validate_skill_id(skill_id)?;
+    let dir = central_skills_dir().join(skill_id);
+    let mut meta = read_meta(&dir);
+    meta["remoteDescriptionChecked"] = json!(true);
+    if let Some(description) = description.filter(|value| !value.trim().is_empty()) {
+        meta["description"] = json!(description.trim());
+    }
+    write_meta(&dir, &meta);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::skill_scan_dirs;
+
+    #[test]
+    fn scan_dirs_include_cross_harness_global_skills() {
+        assert!(skill_scan_dirs().iter().any(|dir| dir == "~/.agents/skills"));
+    }
 }

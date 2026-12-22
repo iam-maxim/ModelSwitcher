@@ -4,7 +4,13 @@ use serde_json::{json, Value};
 
 #[tauri::command]
 pub(crate) fn scan_agent_skills(app: tauri::State<'_, App>) -> String {
-    ops::skills_ops::scan_skills(&app.inner().clone())
+    let state = app.inner().clone();
+    let scan = ops::skills_ops::scan_skills(&state);
+    let description_state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = ops::skills_ops::sync_external_skill_descriptions(&description_state).await;
+    });
+    scan
 }
 
 #[tauri::command]

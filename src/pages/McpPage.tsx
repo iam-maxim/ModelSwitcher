@@ -30,6 +30,7 @@ import { api, type McpServer } from "../api";
 import { Icon } from "../components/Icon";
 import { Collapsible, Pill, staggerDelay, toHex } from "../components/ui";
 import { cardSurface, isDarkMode } from "../theme";
+import { sortAgentsForDisplay } from "../utils/agentOrder";
 
 const { Text, Title } = Typography;
 
@@ -64,7 +65,7 @@ export default function McpPage() {
   const { token } = theme.useToken();
   const offIconColor = toHex(token.colorTextSecondary, token.colorBgBase);
   const { settings, mcpServers, agents, run, reload } = useSnapshot();
-  const installedAgents = agents.filter((a) => a.installed);
+  const installedAgents = sortAgentsForDisplay(agents).filter((a) => a.installed);
   const toast = useToast();
   const { mcpTestStates, testingAllMcp, testMcp, testAllMcp, clearMcpTest } = useMcpTests();
   const surface = cardSurface(isDarkMode(settings), !!settings.highContrast, token);
@@ -624,4 +625,3 @@ export default function McpPage() {
     </div>
   );
 }
-

@@ -5,6 +5,8 @@ use crate::skills;
 use crate::state::AppState;
 use serde_json::{json, Value};
 
+static DESCRIPTION_SYNC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn skills_list(app: &AppState) -> Vec<Value> {
     let mut list = app
         .db
@@ -84,6 +86,52 @@ pub fn scan_skills(app: &AppState) -> String {
     } else {
         base
     }
+}
+
+/// 为外部安装的 Skill 尝试一次 skills.sh 描述同步；应用内安装的 Skill 已有来源元数据，跳过。
+pub async fn sync_external_skill_descriptions(app: &AppState) -> usize {
+    let _guard = DESCRIPTION_SYNC_LOCK.lock().await;
+    let list = skills_list(app);
+    let mut updated = 0;
+    for mut item in list {
+        let Some(skill_id) = item
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        if !skills::should_sync_remote_description(&skill_id) {
+            continue;
+        }
+        let remote = skills::fetch_skill_sh_description(&skill_id).await;
+        let remote_desc = remote.as_ref().map(|(_, desc)| desc.as_str());
+        if let Err(err) = skills::set_remote_description(&skill_id, remote_desc) {
+            crate::logger::warn("modelswitcher.skills", &err);
+            continue;
+        }
+        let current_desc = item
+            .get("desc")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if let Some(desc) = remote_desc.filter(|desc| *desc != current_desc) {
+            item["desc"] = json!(desc);
+            match app.db.lock() {
+                Ok(db) => {
+                    if let Err(err) = db.save_skill(&item) {
+                        crate::logger::warn("modelswitcher.skills", &err.to_string());
+                        continue;
+                    }
+                }
+                Err(_) => continue,
+            }
+            updated += 1;
+        }
+    }
+    if updated > 0 {
+        app.emit_subscriptions_updated();
+    }
+    updated
 }
 
 pub fn toggle_skill_target(app: &AppState, skill_id: &str, agent_id: &str) -> String {

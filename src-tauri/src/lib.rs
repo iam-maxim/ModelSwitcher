@@ -140,6 +140,22 @@ pub fn run() {
             window::setup_tray(app.handle())?;
             state.set_app_handle(app.handle().clone());
             state.set_on_subscriptions_updated(widget_sync::sync_widget_state);
+            // 本地 Skill 扫描不访问网络；启动时同步执行，确保首个快照就包含
+            // 各 Harness 目录与 ~/.agents/skills 中的用户级 Skill。
+            let scan_result = ops::skills_ops::scan_skills(&state);
+            logger::info("modelswitcher.skills", &scan_result);
+            let mcp_scan_result = ops::mcp::scan_mcp(&state);
+            logger::info("modelswitcher.mcp", &mcp_scan_result);
+            let skills_desc_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                let updated = ops::skills_ops::sync_external_skill_descriptions(&skills_desc_state).await;
+                if updated > 0 {
+                    logger::info(
+                        "modelswitcher.skills",
+                        &format!("已从 skills.sh 更新 {} 个 Skill 描述", updated),
+                    );
+                }
+            });
             let widget_refresh_state = state.clone();
             widget_sync::init_widget_refresh_listener(move || {
                 let hub = widget_refresh_state.clone();
