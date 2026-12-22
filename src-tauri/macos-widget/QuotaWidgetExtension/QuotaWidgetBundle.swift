@@ -10,7 +10,7 @@ struct RefreshQuotaIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         DistributedNotificationCenter.default().postNotificationName(
-            Notification.Name("com.agent.provider.dock.refreshQuotas"),
+            Notification.Name("com.agent.model.switcher.refreshQuotas"),
             object: nil,
             userInfo: nil,
             deliverImmediately: true
@@ -50,7 +50,7 @@ struct QuotaTimelineProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (QuotaWidgetEntry) -> Void) {
-        if let synced = SharedStore.shared.loadProviderDockState() {
+        if let synced = SharedStore.shared.loadModelSwitcherState() {
             // 悬浮窗开关只控制悬浮窗本身，桌面小组件始终正常显示数据
             if synced.accounts.isEmpty && context.isPreview {
                 completion(placeholder(in: context))
@@ -81,7 +81,7 @@ struct QuotaTimelineProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuotaWidgetEntry>) -> Void) {
         nonisolated(unsafe) let finish = completion
-        if let synced = SharedStore.shared.loadProviderDockState() {
+        if let synced = SharedStore.shared.loadModelSwitcherState() {
             // 悬浮窗开关只控制悬浮窗本身，桌面小组件始终正常显示数据
             let now = Date()
             let minInterval = synced.accounts.map { TimeInterval(max(1, $0.refreshIntervalMinutes) * 60) }.min() ?? 900
@@ -196,7 +196,7 @@ struct QuotaWidgetEntryView: View {
                 .foregroundStyle(.secondary)
             Text(String(localized: "暂未配置 Token"))
                 .font(.caption.bold())
-            Text("打开「ProviderDock」App 添加")
+            Text("打开「ModelSwitcher」App 添加")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -260,7 +260,7 @@ struct QuotaWidgetEntryView: View {
 
     private var mediumView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            headerBar(title: "ProviderDock")
+            headerBar(title: "ModelSwitcher")
 
             ForEach(entry.accounts.prefix(3)) { account in
                 AccountWidgetRow(account: account, snapshot: entry.snapshots[account.id])
@@ -285,7 +285,7 @@ struct QuotaWidgetEntryView: View {
 
     private var largeView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            headerBar(title: "ProviderDock")
+            headerBar(title: "ModelSwitcher")
 
             ForEach(entry.accounts.prefix(6)) { account in
                 AccountWidgetRow(account: account, snapshot: entry.snapshots[account.id], showDetail: true)
@@ -539,7 +539,7 @@ struct QuotaWidget: Widget {
         StaticConfiguration(kind: kind, provider: QuotaTimelineProvider()) { entry in
             QuotaWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("ProviderDock")
+        .configurationDisplayName("ModelSwitcher")
         .description(String(localized: "实时查看 OpenCode、StepFun、DeepSeek、Command Code、Grok、GLM、MiniMax、小米 MiMo 的 Plan 额度与余额。"))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }

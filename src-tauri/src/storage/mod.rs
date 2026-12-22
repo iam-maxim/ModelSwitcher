@@ -33,7 +33,7 @@ impl Db {
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
         if let Err(e) = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;") {
-            crate::logger::warn("providerdock.db", &format!("PRAGMA init failed: {}", e));
+            crate::logger::warn("modelswitcher.db", &format!("PRAGMA init failed: {}", e));
         }
         #[cfg(unix)]
         {

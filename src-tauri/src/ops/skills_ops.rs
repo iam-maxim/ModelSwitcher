@@ -47,7 +47,7 @@ pub fn scan_skills(app: &AppState) -> String {
         };
         if let Err(e) = saved {
             crate::logger::warn(
-                "providerdock.db",
+                "modelswitcher.db",
                 &format!("保存扫描到的 Skill 失败: {}", e),
             );
             save_errs += 1;
@@ -65,7 +65,7 @@ pub fn scan_skills(app: &AppState) -> String {
             };
             if let Err(e) = removed {
                 crate::logger::warn(
-                    "providerdock.db",
+                    "modelswitcher.db",
                     &format!("清理失效 Skill 记录「{}」失败: {}", id, e),
                 );
                 save_errs += 1;
@@ -113,7 +113,7 @@ pub fn toggle_skill_target(app: &AppState, skill_id: &str, agent_id: &str) -> St
             // Revert the filesystem link so it stays consistent with the persisted record.
             if let Err(revert_err) = skills::set_enabled_for_agent(skill_id, agent_id, !next) {
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!("回滚 Skill「{}」链接失败: {}", skill_id, revert_err),
                 );
             }
@@ -159,7 +159,7 @@ pub fn delete_skill(app: &AppState, skill_id: &str) -> String {
         Err(_) => Err("数据库锁异常".to_string()),
     };
     if let Err(e) = removed {
-        crate::logger::warn("providerdock.db", &format!("删除 Skill 记录失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("删除 Skill 记录失败: {}", e));
         return format!("⚠ 已删除 Skill「{}」的文件，但删除记录失败: {}", name, e);
     }
     app.notify_sync_dirty();
@@ -179,7 +179,7 @@ pub fn install_skills(app: &AppState, items: &[Value]) -> String {
     if let Some(first) = errors.first() {
         format!("⚠ 已安装 {} 个，失败: {}", installed, first)
     } else {
-        format!("✓ 已安装 {} 个 Skill 至 ~/.providerdock/skills", installed)
+        format!("✓ 已安装 {} 个 Skill 至 ~/.modelswitcher/skills", installed)
     }
 }
 

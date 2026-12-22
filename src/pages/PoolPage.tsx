@@ -63,17 +63,6 @@ export default function PoolPage({ sidebarOpen }: { sidebarOpen: boolean }) {
               <Text strong style={{ fontSize: 13 }}>
                 已添加的 Plan（{subscriptions.length}）
               </Text>
-              <Tooltip title="添加订阅">
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    setEditSub(null);
-                    setEditorOpen(true);
-                  }}
-                />
-              </Tooltip>
             </Flex>
             {subscriptions.length === 0 ? (
               <Empty description="尚未添加任何模型订阅或 API Key" style={{ marginTop: 32, marginBottom: 32 }} />
@@ -186,10 +175,10 @@ export default function PoolPage({ sidebarOpen }: { sidebarOpen: boolean }) {
                       <Flex vertical style={{ minWidth: 0, flex: 1 }}>
                         <Flex align="center" gap={6} style={{ minWidth: 0 }}>
                           <Text
-                            strong
                             ellipsis
                             style={{
                               fontSize: 13,
+                              fontWeight: 400,
                               lineHeight: "18px",
                               color: selected ? "#FFFFFF" : undefined,
                               minWidth: 0,
@@ -214,6 +203,26 @@ export default function PoolPage({ sidebarOpen }: { sidebarOpen: boolean }) {
                 })}
               </Flex>
             )}
+            <div style={{ padding: "0 3px", marginTop: 10 }}>
+              <Button
+                type="dashed"
+                block
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditSub(null);
+                  setEditorOpen(true);
+                }}
+                style={{
+                  height: 44,
+                  margin: 0,
+                  borderRadius: 10,
+                  fontSize: 13,
+                  fontWeight: 500,
+                }}
+              >
+                添加订阅
+              </Button>
+            </div>
           </div>
         </Flex>
       </CollapsibleSidebar>

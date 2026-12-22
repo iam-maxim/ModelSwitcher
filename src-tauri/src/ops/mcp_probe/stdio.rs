@@ -331,7 +331,7 @@ pub(super) async fn probe_stdio(
         for (k, v) in obj {
             if !crate::agents::env_policy::is_allowed_mcp_env_key(k) {
                 crate::logger::warn(
-                    "providerdock.mcp_probe",
+                    "modelswitcher.mcp_probe",
                     &format!("ignoring unsafe MCP env key during probe: {}", k),
                 );
                 continue;

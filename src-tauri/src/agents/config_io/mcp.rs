@@ -1,4 +1,4 @@
-//! Shared MCP helpers and the ProviderDock ownership manifest.
+//! Shared MCP helpers and the ModelSwitcher ownership manifest.
 
 use super::file::json_pretty;
 use crate::paths::{backups_dir, expand_home};

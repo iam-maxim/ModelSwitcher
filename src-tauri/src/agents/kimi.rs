@@ -1,7 +1,7 @@
 //! Kimi Code：`~/.kimi-code/config.toml` 用 toml_edit 改表，保留注释。
 //!
 //! MCP 只写 `mcp.json`，不往 `config.toml` 加 `[mcp]`。`api_key` 与 `api_key_env` 互斥。
-//! 直写时同一协议的不同 key 或地址拆成多条 `providerdock-{slug}`。
+//! 直写时同一协议的不同 key 或地址拆成多条 `modelswitcher-{slug}`。
 
 use crate::agents::config_io::*;
 use crate::agents::{
@@ -16,13 +16,6 @@ use toml_edit::{Array, DocumentMut, Item, Table};
 
 pub struct KimiAgent;
 
-
-fn kimi_home() -> PathBuf {
-    match std::env::var("KIMI_CODE_HOME") {
-        Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim()),
-        _ => expand_home("~/.kimi-code"),
-    }
-}
 
 fn config_template() -> String {
     match std::env::var("KIMI_CODE_HOME") {
@@ -45,14 +38,14 @@ fn mcp_template() -> String {
 }
 
 fn is_managed(id: &str) -> bool {
-    id == "providerdock" || id.starts_with("providerdock-")
+    id == "modelswitcher" || id.starts_with("modelswitcher-")
 }
 
 fn canonical(proto: WireProtocol) -> &'static str {
     match proto {
-        WireProtocol::OpenAiChat => "providerdock",
-        WireProtocol::OpenAiResponses => "providerdock-responses",
-        WireProtocol::Anthropic => "providerdock-anthropic",
+        WireProtocol::OpenAiChat => "modelswitcher",
+        WireProtocol::OpenAiResponses => "modelswitcher-responses",
+        WireProtocol::Anthropic => "modelswitcher-anthropic",
     }
 }
 
@@ -107,8 +100,8 @@ fn choose_default<'a>(ctx: &'a PlanCtx<'a>, ordered: &'a [AgentBinding]) -> &'a 
 
 fn slugged(sub_id: &str, used: &mut HashSet<String>) -> String {
     let slug = sanitize_ascii_slug(sub_id).unwrap_or_else(|| "sub".into());
-    let mut id = format!("providerdock-{slug}");
-    if id == "providerdock-responses" || id == "providerdock-anthropic" {
+    let mut id = format!("modelswitcher-{slug}");
+    if id == "modelswitcher-responses" || id == "modelswitcher-anthropic" {
         id.push_str("-key");
     }
     if used.insert(id.clone()) {
@@ -398,7 +391,7 @@ impl Agent for KimiAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("kimi") || kimi_home().is_dir()
+        command_exists("kimi")
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -453,7 +446,7 @@ impl Agent for KimiAgent {
         // Also strip managed entries in case a legacy `.orig` backup was polluted.
         strip_file()?;
         clear_agent_backups_in(&backups_dir(), &["kimi", "kimi_mcp"]);
-        Ok("已重置 Kimi Code 的 ProviderDock 配置".into())
+        Ok("已重置 Kimi Code 的 ModelSwitcher 配置".into())
     }
 }
 
@@ -473,7 +466,7 @@ mod tests {
 
     fn temp_home(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "providerdock-kimi-{name}-{}-{}",
+            "modelswitcher-kimi-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -513,7 +506,8 @@ mod tests {
             default_binding: default,
             lock_auxiliary_model: false,
             env: Default::default(),
-            thinking_fallback_direction: Default::default(),
+            thinking_auto_map: true,
+            thinking_level_mappings: Default::default(),
         }
     }
 
@@ -589,7 +583,7 @@ mod tests {
         KimiAgent.restore().unwrap();
         let restored = std::fs::read_to_string(&config).unwrap();
         assert!(restored.contains("user-secret"));
-        assert!(!restored.contains("providerdock"));
+        assert!(!restored.contains("modelswitcher"));
     }
 
     #[test]
@@ -635,8 +629,8 @@ mod tests {
         let text = std::fs::read_to_string(override_home.join("config.toml")).unwrap();
         assert!(text.contains("sk-a"));
         assert!(text.contains("sk-b"));
-        assert!(text.contains("providerdock-alpha"));
-        assert!(text.contains("providerdock-beta"));
+        assert!(text.contains("modelswitcher-alpha"));
+        assert!(text.contains("modelswitcher-beta"));
         assert!(!text.contains("api_key_env"));
     }
 }

@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, config_dir_exists, Agent, AgentDescriptor,
+    application_exists, command_exists, Agent, AgentDescriptor,
     HarnessThinkingTier, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -36,9 +36,9 @@ impl Agent for AntigravityAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("antigravity")
+        command_exists("agy")
+            || command_exists("antigravity")
             || application_exists(&["Antigravity"])
-            || config_dir_exists("~/.gemini")
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -63,13 +63,11 @@ impl Agent for AntigravityAgent {
     // ---- Thinking tiers ----
 
     fn thinking_tiers(&self) -> Vec<HarnessThinkingTier> {
-        // Antigravity 当前版本不为自定义网关模型提供思考等级选择器，
-        // 因此不暴露映射 UI，也不参与网关思考档位改写。
-        Vec::new()
+        crate::agents::canonical_thinking_tiers()
     }
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
-        ThinkingForwardMode::PassthroughIdentity
+        ThinkingForwardMode::CanonicalPassthrough
     }
 
     fn intercept_background_probes(&self, plan: Option<&crate::model::AgentConfigPlan>) -> bool {

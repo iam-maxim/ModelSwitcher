@@ -1,6 +1,6 @@
-# Contributing to ProviderDock
+# Contributing to ModelSwitcher
 
-Thank you for your interest in contributing to ProviderDock!
+Thank you for your interest in contributing to ModelSwitcher!
 
 ## Prerequisites
 
@@ -12,8 +12,8 @@ Thank you for your interest in contributing to ProviderDock!
 
 1. Fork and clone the repository:
    ```bash
-   git clone https://github.com/0xec/ProviderDock.git
-   cd ProviderDock
+   git clone https://github.com/iam-maxim/ModelSwitcher.git
+   cd ModelSwitcher
    ```
 2. Install frontend dependencies using Bun:
    ```bash

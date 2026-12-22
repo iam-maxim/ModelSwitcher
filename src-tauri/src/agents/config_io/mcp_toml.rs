@@ -335,7 +335,7 @@ fn merge_mcp_extras_into_table(existing: &mut dyn TableLike, m: &Value) {
 /// 把 MCP server 合并进 TOML 文档的 `[mcp_servers.*]`，其余内容（含注释）原样保留。
 ///
 /// 托管条目记录在 `backups/<agent>/<file>.mcp_owned.json`。文档中已存在但不归
-/// ProviderDock 所有的同名表保持原样，只把其中缺失的环境变量 / 请求头合并进去，
+/// ModelSwitcher 所有的同名表保持原样，只把其中缺失的环境变量 / 请求头合并进去，
 /// 避免覆盖 Codex 自带的启动命令，也避免重复 key。
 pub fn merge_mcp_servers_into_toml(
     agent_id: &str,
@@ -431,7 +431,7 @@ pub fn record_mcp_owned_entries_in_file(
     write_mcp_owned_entries(agent_id, path_template, entries);
 }
 
-/// 还原时移除 ProviderDock 写过且未被用户修改的 MCP 条目，并清空清单。
+/// 还原时移除 ModelSwitcher 写过且未被用户修改的 MCP 条目，并清空清单。
 pub fn remove_owned_mcp_servers_from_toml(
     agent_id: &str,
     path_template: &str,

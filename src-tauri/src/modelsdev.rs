@@ -109,7 +109,7 @@ impl ModelsDev {
         let mut resp = match client
             .get("https://models.dev/api.json")
             .header("Accept", "application/json")
-            .header("User-Agent", "providerdock/1.0")
+            .header("User-Agent", "modelswitcher/1.0")
             .send()
             .await
         {

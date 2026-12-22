@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx,
+    anthropic_endpoint_for_sub, command_exists, Agent, AgentDescriptor, PlanCtx,
     ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
@@ -11,7 +11,7 @@ use std::path::Path;
 
 pub struct ClaudeCodeAgent;
 
-/// 更新 settings.json 中由 ProviderDock 管理的自定义 ENV。
+/// 更新 settings.json 中由 ModelSwitcher 管理的自定义 ENV。
 /// 先移除上一批自定义键，再写入新值，避免删除配置项后旧键残留。
 pub fn write_custom_env(
     previous: &BTreeMap<String, String>,
@@ -116,7 +116,7 @@ pub(crate) fn render_claude_code_settings(ctx: &PlanCtx<'_>, mut root: Value) ->
     }
     root["env"] = Value::Object(env);
 
-    // 写入 modelPicker，使 Claude Code /model 列表与 ProviderDock 配置一致。
+    // 写入 modelPicker，使 Claude Code /model 列表与 ModelSwitcher 配置一致。
     let mut seen = HashSet::new();
     let mut options = vec![];
     for b in ctx.ordered() {
@@ -196,7 +196,7 @@ impl Agent for ClaudeCodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("claude") || config_dir_exists("~/.claude")
+        command_exists("claude")
     }
 
     fn icon_file(&self) -> &str {
@@ -285,7 +285,7 @@ impl Agent for ClaudeCodeAgent {
 
     fn sync_mcp(&self, servers: &[Value]) -> Result<(), String> {
         // Preserving merge: ~/.claude.json holds lots of state the app itself
-        // writes; only ProviderDock-owned mcpServers entries may be replaced.
+        // writes; only ModelSwitcher-owned mcpServers entries may be replaced.
         merge_json_mcp_and_write_preserving(
             "claude",
             "~/.claude.json",

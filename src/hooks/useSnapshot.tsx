@@ -3,7 +3,6 @@ import { App as AntApp } from "antd";
 import { listen } from "@tauri-apps/api/event";
 import {
   api,
-  FLOAT_EFFECTS,
   type Settings,
   type Snapshot,
   type UsageLog,
@@ -19,10 +18,6 @@ export const EMPTY_SETTINGS: Settings = {
   gatewayAutoStart: false,
   gatewayPort: 18080,
   settingsCategory: 1,
-  winWidgetMode: 0,
-  floatOpacity: 1,
-  floatVisible: true,
-  floatEffect: FLOAT_EFFECTS.ACRYLIC,
   themeMode: "dark",
   lightPreset: "default",
   darkPreset: "default",
@@ -151,16 +146,6 @@ export function useSnapshotState({
         else unlisten = fn;
       })
       .catch(() => {});
-    // Listen for float widget changes to update settings UI
-    let unlistenFloatWidget: (() => void) | undefined;
-    listen("float-widget-changed", () => {
-      if (!disposed) reload();
-    })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlistenFloatWidget = fn;
-      })
-      .catch(() => {});
     // Listen for cloud sync updates to refresh snapshot in UI
     let unlistenCloudSync: (() => void) | undefined;
     listen("cloud-sync-updated", () => {
@@ -185,7 +170,6 @@ export function useSnapshotState({
       window.clearInterval(t);
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       unlisten?.();
-      unlistenFloatWidget?.();
       unlistenCloudSync?.();
       unlistenSubs?.();
     };

@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
+    command_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -175,7 +175,7 @@ impl Agent for OmpAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("omp") || config_dir_exists("~/.omp")
+        command_exists("omp")
     }
 
     fn icon_file(&self) -> &str {
@@ -225,7 +225,7 @@ impl Agent for OmpAgent {
             }
         };
         let mut managed_keys: HashSet<String> = HashSet::new();
-        managed_keys.insert("providerdock".into());
+        managed_keys.insert("modelswitcher".into());
         for b in &ordered {
             managed_keys.insert(b.sub_id.clone());
         }
@@ -271,7 +271,7 @@ impl Agent for OmpAgent {
                 models.push(omp_model_value(exposed_id, label, spec, api, effective_proto));
             }
             providers.set(
-                "providerdock",
+                "modelswitcher",
                 omp_provider_value(
                     "openai-completions",
                     &format!("http://127.0.0.1:{}/route/omp/v1", plan.gateway_port),
@@ -343,7 +343,7 @@ impl Agent for OmpAgent {
             fs::read_to_string(&existing_path)
                 .map_err(|e| format!("无法读取 omp 配置 {}：{}", existing_path.display(), e))?;
         }
-        let mut keys = vec!["providerdock".to_string()];
+        let mut keys = vec!["modelswitcher".to_string()];
         for b in ctx.ordered() {
             if !b.sub_id.is_empty() {
                 keys.push(b.sub_id.clone());
@@ -374,7 +374,7 @@ impl Agent for OmpAgent {
         if real.exists() {
             let mut managed_keys: HashSet<String> =
                 read_managed_provider_keys("omp").into_iter().collect();
-            managed_keys.insert("providerdock".to_string());
+            managed_keys.insert("modelswitcher".to_string());
             let text = fs::read_to_string(&real)
                 .map_err(|e| format!("读取 omp 配置失败：{} ({})", real.display(), e))?;
             let providers = providers_mapping_from_text(&text, &managed_keys);
@@ -426,16 +426,16 @@ mod tests {
             "providers:\n",
             "   fundai:\n",
             "      baseUrl: https://newapi.fundeai.cn/v1\n",
-            "  providerdock:\n",
+            "  modelswitcher:\n",
             "    api: openai-completions\n",
             "    baseUrl: \"http://127.0.0.1:18080/route/omp/v1\"\n",
         );
         let mut managed = HashSet::new();
-        managed.insert("providerdock".to_string());
+        managed.insert("modelswitcher".to_string());
 
         let providers = providers_mapping_from_text(broken, &managed);
         assert!(providers.contains_key("fundai"));
-        assert!(!providers.contains_key("providerdock"));
+        assert!(!providers.contains_key("modelswitcher"));
     }
 
     #[test]
@@ -444,23 +444,23 @@ mod tests {
             "providers:\n",
             "  fundai:\n",
             "    baseUrl: https://newapi.fundeai.cn/v1\n",
-            "  providerdock:\n",
+            "  modelswitcher:\n",
             "    api: openai-completions\n",
         );
         let mut managed = HashSet::new();
-        managed.insert("providerdock".to_string());
+        managed.insert("modelswitcher".to_string());
 
         let providers = providers_mapping_from_text(existing, &managed);
         assert!(providers.contains_key("fundai"));
-        assert!(!providers.contains_key("providerdock"));
+        assert!(!providers.contains_key("modelswitcher"));
     }
 
     #[test]
     fn providers_mapping_replaces_flow_empty_with_block_mapping() {
-        let managed = HashSet::from(["providerdock".to_string()]);
+        let managed = HashSet::from(["modelswitcher".to_string()]);
         let providers = providers_mapping_from_text("providers: {}\n", &managed);
         providers.set(
-            "providerdock",
+            "modelswitcher",
             omp_provider_value(
                 "openai-completions",
                 "http://127.0.0.1:18080/route/omp/v1",
@@ -485,7 +485,7 @@ mod tests {
 
         let reparsed: Document = output.parse().expect("generated YAML must re-parse");
         let reparsed_providers = reparsed.get_mapping("providers").unwrap();
-        assert!(reparsed_providers.contains_key("providerdock"));
+        assert!(reparsed_providers.contains_key("modelswitcher"));
     }
 
     #[test]

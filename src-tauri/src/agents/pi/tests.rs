@@ -4,7 +4,7 @@ use chrono::Local;
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "providerdock-pi-agent-test-{}-{}-{}",
+        "modelswitcher-pi-agent-test-{}-{}-{}",
         name,
         std::process::id(),
         Local::now().timestamp_nanos_opt().unwrap_or(0)
@@ -91,7 +91,8 @@ fn sample_plan(route_mode: &str) -> AgentConfigPlan {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
-        thinking_fallback_direction: Default::default(),
+        thinking_auto_map: true,
+        thinking_level_mappings: Default::default(),
     }
 }
 
@@ -124,7 +125,7 @@ fn build_models_json_preserves_foreign_providers_and_protocol_rules() {
         "https://pi.dev/schemas/models.schema.json"
     );
     assert!(proxy_val["providers"].get("funde").is_some());
-    let pd = &proxy_val["providers"]["providerdock"];
+    let pd = &proxy_val["providers"]["modelswitcher"];
     assert_eq!(pd["baseUrl"], "http://127.0.0.1:18080/route/pi/v1");
     assert_eq!(pd["api"], "openai-completions");
     assert_eq!(pd["apiKey"], "local-gateway-token");
@@ -160,7 +161,7 @@ fn build_models_json_preserves_foreign_providers_and_protocol_rules() {
     let direct_val: Value = serde_json::from_str(&direct_text).unwrap();
 
     assert!(direct_val["providers"].get("funde").is_some());
-    assert!(direct_val["providers"].get("providerdock").is_none());
+    assert!(direct_val["providers"].get("modelswitcher").is_none());
     assert_eq!(
         direct_val["providers"]["sub_chat"]["api"],
         "openai-completions"
@@ -224,7 +225,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     let pi_set: Value =
         serde_json::from_str(&fs::read_to_string(agent_dir.join("settings.json")).unwrap())
             .unwrap();
-    assert_eq!(pi_set["defaultProvider"], "providerdock");
+    assert_eq!(pi_set["defaultProvider"], "modelswitcher");
     assert_eq!(pi_set["defaultModel"], "qwen3.8-27b");
     assert_eq!(pi_set["theme"], "dark");
     assert_eq!(pi_set["packages"], json!(["npm:demo"]));
@@ -251,7 +252,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     sync_pi_desktop_settings_with_backup(
         &backups,
         &desktop_settings_path,
-        "providerdock",
+        "modelswitcher",
         "qwen3.8-27b",
     )
     .unwrap();
@@ -272,7 +273,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     sync_pi_desktop_settings_with_backup(
         &backups,
         &desktop_settings_path,
-        "providerdock",
+        "modelswitcher",
         "qwen3.8-27b",
     )
     .unwrap();
@@ -294,22 +295,22 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     sync_pi_desktop_settings_with_backup(
         &fresh_backups,
         &desktop_settings_path,
-        "providerdock",
+        "modelswitcher",
         "qwen3.8-27b",
     )
     .unwrap();
     let synced_desk: Value =
         serde_json::from_str(&fs::read_to_string(&desktop_settings_path).unwrap()).unwrap();
-    assert_eq!(synced_desk["defaultProvider"], "providerdock");
+    assert_eq!(synced_desk["defaultProvider"], "modelswitcher");
     assert_eq!(synced_desk["defaultModel"], "qwen3.8-27b");
 
-    // Restore without backups falls back to clearing managed defaults & providerdock
+    // Restore without backups falls back to clearing managed defaults & modelswitcher
     let empty_backups = root.join("empty_backups");
     fs::write(
         agent_dir.join("settings.json"),
         json_pretty(&json!({
             "theme": "dark",
-            "defaultProvider": "providerdock",
+            "defaultProvider": "modelswitcher",
             "defaultModel": "qwen3.8-27b"
         })),
     )
@@ -319,7 +320,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
         json_pretty(&json!({
             "providers": {
                 "funde": { "baseUrl": "https://keep.me/v1", "models": [] },
-                "providerdock": { "baseUrl": "http://127.0.0.1:18080/route/pi/v1", "models": [] }
+                "modelswitcher": { "baseUrl": "http://127.0.0.1:18080/route/pi/v1", "models": [] }
             }
         })),
     )
@@ -339,7 +340,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
         serde_json::from_str(&fs::read_to_string(agent_dir.join("models.json")).unwrap())
             .unwrap();
     assert!(models_after["providers"].get("funde").is_some());
-    assert!(models_after["providers"].get("providerdock").is_none());
+    assert!(models_after["providers"].get("modelswitcher").is_none());
 
     // Case E: desktop piEngine = "pi" with null defaults -> synced
     fs::write(
@@ -354,13 +355,13 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     sync_pi_desktop_settings_with_backup(
         &root.join("backups3"),
         &desktop_settings_path,
-        "providerdock",
+        "modelswitcher",
         "qwen3.8-27b",
     )
     .unwrap();
     let pi_desk: Value =
         serde_json::from_str(&fs::read_to_string(&desktop_settings_path).unwrap()).unwrap();
-    assert_eq!(pi_desk["defaultProvider"], "providerdock");
+    assert_eq!(pi_desk["defaultProvider"], "modelswitcher");
     assert_eq!(pi_desk["defaultModel"], "qwen3.8-27b");
 
     let _ = fs::remove_dir_all(&root);

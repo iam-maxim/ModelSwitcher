@@ -1,6 +1,11 @@
 use super::App;
 
 #[tauri::command]
+pub(crate) async fn get_agent_version(agent_id: String) -> Option<String> {
+    crate::agents::detect::installed_version(&agent_id).await
+}
+
+#[tauri::command]
 pub(crate) fn toggle_agent_enabled(app: tauri::State<'_, App>, agent_id: String) -> Result<String, String> {
     crate::ops::agents_ops::toggle_agent_enabled(&app.inner().clone(), &agent_id)
 }
@@ -15,12 +20,21 @@ pub(crate) fn set_lock_auxiliary_model(
 }
 
 #[tauri::command]
-pub(crate) fn set_thinking_fallback_direction(
+pub(crate) fn set_thinking_level_mappings(
     app: tauri::State<'_, App>,
     agent_id: String,
-    direction: String,
+    mappings: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 ) -> Result<String, String> {
-    crate::ops::agents_ops::set_thinking_fallback_direction(&app.inner().clone(), &agent_id, &direction)
+    crate::ops::agents_ops::set_thinking_level_mappings(&app.inner().clone(), &agent_id, mappings)
+}
+
+#[tauri::command]
+pub(crate) fn set_thinking_auto_map(
+    app: tauri::State<'_, App>,
+    agent_id: String,
+    enabled: bool,
+) -> Result<String, String> {
+    crate::ops::agents_ops::set_thinking_auto_map(&app.inner().clone(), &agent_id, enabled)
 }
 
 #[tauri::command]

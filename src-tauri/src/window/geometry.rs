@@ -1,74 +1,14 @@
-//! Persisted window geometry for the main window and float widget.
+//! Persisted main window geometry.
 
 use crate::settings::{get_setting, set_setting};
 use crate::state::{self, AppState};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::OnceLock;
-use std::time::Duration;
 use tauri::Manager;
 
 // ---------- Window geometry (saved positions) ----------
 
-const FLOAT_POSITION_SAVE_DELAY: Duration = Duration::from_millis(350);
-
-struct PendingFloatPosition {
-    state: AppState,
-    x: f64,
-    y: f64,
-}
-
-static FLOAT_POSITION_TX: OnceLock<Option<Sender<PendingFloatPosition>>> = OnceLock::new();
-
-fn persist_float_position(state: &AppState, x: f64, y: f64) {
-    let _ = set_setting(state, "floatPosX", &format!("{:.1}", x));
-    let _ = set_setting(state, "floatPosY", &format!("{:.1}", y));
-}
-
-/// Coalesce the stream of `Moved` events produced while dragging into one DB
-/// write after the window settles. Saving on every movement event would turn
-/// a single drag into dozens of SQLite writes.
-fn float_position_writer(rx: Receiver<PendingFloatPosition>) {
-    loop {
-        let Ok(mut pending) = rx.recv() else {
-            return;
-        };
-        loop {
-            match rx.recv_timeout(FLOAT_POSITION_SAVE_DELAY) {
-                Ok(next) => pending = next,
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => {
-                    persist_float_position(&pending.state, pending.x, pending.y);
-                    return;
-                }
-            }
-        }
-        persist_float_position(&pending.state, pending.x, pending.y);
-    }
-}
-
-fn queue_float_position(state: AppState, x: f64, y: f64) {
-    let sender = FLOAT_POSITION_TX.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<PendingFloatPosition>();
-        std::thread::Builder::new()
-            .name("float-position-save".into())
-            .spawn(move || float_position_writer(rx))
-            .ok()
-            .map(|_| tx)
-    });
-    let pending = PendingFloatPosition {
-        state: state.clone(),
-        x,
-        y,
-    };
-    if sender.as_ref().is_some_and(|tx| tx.send(pending).is_ok()) {
-        return;
-    }
-    persist_float_position(&state, x, y);
-}
-
 /// Persist the window's position in *logical* pixels under `x_key`/`y_key`.
 /// Saving raw physical values breaks restore on scaled (Retina) displays, so
-/// the float widget and the main window share this one implementation.
+/// the main window uses logical coordinates.
 fn save_geometry(win: &tauri::Window, x_key: &str, y_key: &str) {
     // Window events (Focused/CloseRequested) can fire before `setup()` runs
     // `app.manage()` on macOS (tao activates windows during
@@ -89,29 +29,6 @@ fn save_geometry(win: &tauri::Window, x_key: &str, y_key: &str) {
             let _ = set_setting(state.inner(), y_key, &format!("{:.1}", ly));
         }
     }
-}
-
-pub fn save_float_position(win: &tauri::Window) {
-    save_geometry(win, "floatPosX", "floatPosY");
-}
-
-/// Persist a move as soon as the drag settles. Relying only on focus loss and
-/// process exit misses force-quits and crashes, which made the next launch
-/// reopen the float widget at its default position.
-pub fn save_float_position_after_move(win: &tauri::Window, position: tauri::PhysicalPosition<i32>) {
-    let Some(state) = win.try_state::<AppState>() else {
-        return;
-    };
-    let scale = win.scale_factor().unwrap_or(1.0);
-    if !scale.is_finite() || scale <= 0.0 {
-        return;
-    }
-    let lx = position.x as f64 / scale;
-    let ly = position.y as f64 / scale;
-    if !lx.is_finite() || !ly.is_finite() {
-        return;
-    }
-    queue_float_position(state.inner().clone(), lx, ly);
 }
 
 pub fn save_main_position(win: &tauri::Window) {

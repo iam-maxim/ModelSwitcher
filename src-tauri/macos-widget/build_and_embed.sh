@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-APP_BUNDLE="${1:-$REPO_ROOT/src-tauri/target/release/bundle/macos/ProviderDock.app}"
+APP_BUNDLE="${1:-$REPO_ROOT/src-tauri/target/release/bundle/macos/ModelSwitcher.app}"
 
 if ! xcodebuild -version >/dev/null 2>&1; then
   if [ -d /Applications/Xcode.app ]; then

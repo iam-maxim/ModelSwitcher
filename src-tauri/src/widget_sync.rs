@@ -14,21 +14,21 @@ mod macos_bridge {
     use std::os::raw::c_char;
 
     unsafe extern "C" {
-        fn providerdock_sync_widget_state(json_ptr: *const c_char);
-        fn providerdock_start_widget_refresh_listener(cb: extern "C" fn());
+        fn modelswitcher_sync_widget_state(json_ptr: *const c_char);
+        fn modelswitcher_start_widget_refresh_listener(cb: extern "C" fn());
     }
 
     pub fn sync_json(json_str: &str) {
         if let Ok(c_str) = CString::new(json_str) {
             unsafe {
-                providerdock_sync_widget_state(c_str.as_ptr());
+                modelswitcher_sync_widget_state(c_str.as_ptr());
             }
         }
     }
 
     pub fn start_listener(cb: extern "C" fn()) {
         unsafe {
-            providerdock_start_widget_refresh_listener(cb);
+            modelswitcher_start_widget_refresh_listener(cb);
         }
     }
 }
@@ -96,14 +96,10 @@ pub fn sync_widget_state(app: &AppInner) {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
-        let float_visible = crate::settings::get_setting(app, "floatVisible")
-            .map(|v| v == "true")
-            .unwrap_or(true);
         let payload = json!({
             "updatedAtEpochMs": now_ms,
             "quotaDisplayMode": quota_display_mode,
             "widgetBarWidthStyle": widget_bar_width_style,
-            "floatVisible": float_visible,  // New field: sync float widget visibility
             "items": items,
         });
         macos_bridge::sync_json(&payload.to_string());

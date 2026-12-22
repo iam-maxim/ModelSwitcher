@@ -242,7 +242,7 @@ pub fn read_json_mcp(path_template: &str, key: &str) -> Vec<Value> {
                 crate::logger::warn(
                     "mcp.scan",
                     &format!(
-                        "跳过无效的 ProviderDock 桥接 MCP「{}」: {}",
+                        "跳过无效的 ModelSwitcher 桥接 MCP「{}」: {}",
                         name.trim(),
                         reason
                     ),
@@ -365,7 +365,7 @@ fn ensure_cst_object(root: &CstRootNode, key: &str) -> Result<CstObject, String>
 }
 
 /// 在内存中将 MCP 服务器列表合并进指定 JSONC CST 根节点（保留用户注释与格式），不写盘。
-/// 返回本次由 ProviderDock 接管的服务器条目与指纹列表。
+/// 返回本次由 ModelSwitcher 接管的服务器条目与指纹列表。
 pub(crate) fn merge_json_mcp_into_cst_preserving(
     agent_id: &str,
     path_template: &str,
@@ -402,7 +402,7 @@ pub(crate) fn merge_json_mcp_into_cst_preserving(
 }
 
 /// Merge MCP servers into a shared JSON/JSONC config file while preserving all
-/// foreign entries, comments, and formatting not owned by ProviderDock.
+/// foreign entries, comments, and formatting not owned by ModelSwitcher.
 /// `key` may be a dotted path (`"mcp.servers"`); intermediate objects are
 /// created as needed.
 pub fn merge_json_mcp_and_write_preserving(
@@ -434,7 +434,7 @@ pub fn merge_json_mcp_and_write_preserving(
     res
 }
 
-/// Remove only the MCP entries previously written by ProviderDock whose
+/// Remove only the MCP entries previously written by ModelSwitcher whose
 /// fingerprints still match, leaving user-modified entries, foreign entries, and comments intact.
 pub fn remove_owned_mcp_entries(
     agent_id: &str,

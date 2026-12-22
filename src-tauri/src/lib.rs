@@ -101,7 +101,7 @@ fn spawn_signal_refresh_loop(app: tauri::AppHandle, state: App) {
     });
 }
 
-/// Headless `ProviderDock mcp-bridge` entrypoint. Must not initialize Tauri,
+/// Headless `ModelSwitcher mcp-bridge` entrypoint. Must not initialize Tauri,
 /// GUI, or SQLite.
 pub fn run_mcp_bridge_cli(args: Vec<String>) -> i32 {
     ops::mcp_bridge::run_cli(args)
@@ -109,7 +109,7 @@ pub fn run_mcp_bridge_cli(args: Vec<String>) -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    logger::info("providerdock.app", "Application starting");
+    logger::info("modelswitcher.app", "Application starting");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -127,30 +127,6 @@ pub fn run() {
                 }
                 if let tauri::WindowEvent::Focused(false) = event {
                     window::save_main_position(window);
-                }
-            }
-            if window.label() == "float" {
-                // Save after dragging settles instead of waiting for focus loss
-                // or shutdown, both of which can be missed by force-quit.
-                if let tauri::WindowEvent::Moved(position) = event {
-                    window::save_float_position_after_move(window, *position);
-                }
-                // Keep these as immediate checkpoints for close, focus changes
-                // and quit paths.
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    // Prevent destroying the float NSWindow so native observers
-                    // and cached window state stay valid for the lifetime of the app.
-                    api.prevent_close();
-                    window::save_float_position(window);
-                    let _ = window.hide();
-                    if let Some(state) = window.try_state::<state::AppState>() {
-                        let _ = settings::set_setting(state.inner(), "floatVisible", "false");
-                        let _ = tauri::Emitter::emit(window.app_handle(), "float-widget-changed", false);
-                        widget_sync::sync_widget_state(state.inner());
-                    }
-                }
-                if let tauri::WindowEvent::Focused(false) = event {
-                    window::save_float_position(window);
                 }
             }
         })
@@ -198,7 +174,7 @@ pub fn run() {
                     let errs = ops::common::refresh_enabled_agent_configs(&token_refresh_state);
                     if !errs.is_empty() {
                         logger::warn(
-                            "providerdock.gateway",
+                            "modelswitcher.gateway",
                             &format!(
                                 "Initial gateway token agent refresh had errors: {}",
                                 errs.join("; ")
@@ -213,9 +189,6 @@ pub fn run() {
 
             // Silent start: keep the app in the menu bar only, no main window.
             window::apply_silent_start(app.handle(), &state);
-
-            // Float widget visibility follows the user's setting (desktop companion page).
-            window::create_startup_float(app.handle(), &state);
 
             // Background quota refresh loop.
             spawn_quota_refresh_loop(state.clone());
@@ -239,12 +212,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_snapshot,
-            commands::app::get_floating_widget_snapshot,
             commands::app::get_available_update,
             commands::agents::toggle_agent_enabled,
             commands::agents::set_agent_route_mode,
             commands::agents::set_lock_auxiliary_model,
-            commands::agents::set_thinking_fallback_direction,
+            commands::agents::set_thinking_level_mappings,
+            commands::agents::set_thinking_auto_map,
             commands::agents::toggle_model_binding,
             commands::agents::toggle_all_models_for_sub,
             commands::agents::move_model_binding,
@@ -254,6 +227,7 @@ pub fn run() {
             commands::agents::read_agent_config_file,
             commands::agents::reset_agent_to_default,
             commands::agents::save_agent_env,
+            commands::agents::get_agent_version,
             commands::subscriptions::save_subscription_account,
             commands::subscriptions::move_subscription,
             commands::subscriptions::delete_subscription_account,
@@ -305,9 +279,6 @@ pub fn run() {
             commands::cloud_sync::download_cloud_sync,
             commands::cloud_sync::open_icloud_sync_dir,
             commands::app::gateway_running,
-            commands::window::toggle_floating_widget,
-            commands::window::set_floating_always_on_top,
-            commands::window::set_floating_opacity,
             commands::window::open_log_directory,
             commands::window::open_backup_directory,
             commands::app::check_for_updates,
@@ -323,9 +294,6 @@ pub fn run() {
                 // Persist window positions before the process dies so the next
                 // launch restores them (close-event saving alone misses apps
                 // quit while the windows are still open).
-                if let Some(w) = app.get_webview_window("float") {
-                    window::save_float_position(&w.as_ref().window_ref());
-                }
                 if let Some(w) = app.get_webview_window("main") {
                     window::save_main_position(&w.as_ref().window_ref());
                 }

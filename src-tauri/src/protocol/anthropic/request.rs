@@ -396,7 +396,7 @@ pub(super) fn encode_request(req: &CanonicalRequest) -> Result<Value, ProtocolEr
                     );
                 } else {
                     crate::logger::warn(
-                        "providerdock.gateway",
+                        "modelswitcher.gateway",
                         &format!(
                             "Skipping Anthropic thinking: max_tokens {} is too small for a 1024-token budget",
                             max_tokens
@@ -643,7 +643,7 @@ pub(super) fn encode_request(req: &CanonicalRequest) -> Result<Value, ProtocolEr
             }
             None if !matches!(format, ResponseFormat::Text) => {
                 crate::logger::warn(
-                    "providerdock.gateway",
+                    "modelswitcher.gateway",
                     "Anthropic upstream does not support response_format json_object; omitting it",
                 );
             }

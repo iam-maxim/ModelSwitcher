@@ -168,7 +168,7 @@ pub fn save_mcp_server(
         });
         list.push(map.clone());
         if let Err(e) = persist_mcp_server(app, &map) {
-            crate::logger::warn("providerdock.mcp", &format!("保存 MCP「{}」失败: {}", name, e));
+            crate::logger::warn("modelswitcher.mcp", &format!("保存 MCP「{}」失败: {}", name, e));
             return format!("⚠ 保存 MCP 失败: {}", e);
         }
         app.notify_sync_dirty();
@@ -182,7 +182,7 @@ pub fn save_mcp_server(
             map["headers"] = headers_json;
             map["env"] = env_json;
             if let Err(e) = persist_mcp_server(app, map) {
-                crate::logger::warn("providerdock.mcp", &format!("保存 MCP「{}」失败: {}", name, e));
+                crate::logger::warn("modelswitcher.mcp", &format!("保存 MCP「{}」失败: {}", name, e));
                 return format!("⚠ 保存 MCP 失败: {}", e);
             }
             app.notify_sync_dirty();
@@ -233,7 +233,7 @@ pub fn delete_mcp_server(app: &AppState, mcp_id: &str) -> String {
         Err(_) => Err("数据库锁异常".to_string()),
     };
     if let Err(e) = deleted {
-        crate::logger::warn("providerdock.mcp", &format!("删除 MCP「{}」失败: {}", name, e));
+        crate::logger::warn("modelswitcher.mcp", &format!("删除 MCP「{}」失败: {}", name, e));
         return format!("⚠ 删除 MCP 失败: {}", e);
     }
     app.notify_sync_dirty();
@@ -298,7 +298,7 @@ pub fn toggle_mcp_target(app: &AppState, mcp_id: &str, agent_id: &str) -> String
                 // Roll back DB state so DB/UI never diverges from the agent config file.
                 if let Err(rollback_err) = persist_mcp_server(app, &prev_map) {
                     crate::logger::warn(
-                        "providerdock.mcp",
+                        "modelswitcher.mcp",
                         &format!("回滚 MCP「{}」状态失败: {}", mcp_id, rollback_err),
                     );
                 }
@@ -342,7 +342,7 @@ pub fn scan_mcp(app: &AppState) -> String {
             let (env, dropped_env) = crate::agents::env_policy::sanitize_mcp_env_json(&env);
             if !dropped_env.is_empty() {
                 crate::logger::warn(
-                    "providerdock.mcp",
+                    "modelswitcher.mcp",
                     &format!(
                         "扫描 {} 时忽略 MCP「{}」中不安全的环境变量: {}",
                         ag.id,
@@ -391,7 +391,7 @@ pub fn scan_mcp(app: &AppState) -> String {
                 if changed {
                     if let Err(e) = persist_mcp_server(app, map) {
                         crate::logger::warn(
-                            "providerdock.mcp",
+                            "modelswitcher.mcp",
                             &format!("保存扫描到的 MCP「{}」失败: {}", name, e),
                         );
                         save_errs += 1;
@@ -413,7 +413,7 @@ pub fn scan_mcp(app: &AppState) -> String {
                 list.push(map.clone());
                 if let Err(e) = persist_mcp_server(app, &map) {
                     crate::logger::warn(
-                        "providerdock.mcp",
+                        "modelswitcher.mcp",
                         &format!("保存扫描到的 MCP「{}」失败: {}", name, e),
                     );
                     save_errs += 1;
@@ -526,7 +526,7 @@ pub(crate) fn refresh_claude_desktop_bridge_at(
     }
 
     if !current_exe.is_absolute() {
-        return Err("ProviderDock 可执行文件路径不是绝对路径".into());
+        return Err("ModelSwitcher 可执行文件路径不是绝对路径".into());
     }
     if !target.is_file() {
         return Ok(false);

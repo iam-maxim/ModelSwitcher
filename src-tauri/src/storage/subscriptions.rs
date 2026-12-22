@@ -79,13 +79,13 @@ impl Db {
                                     params![new_enc, sub.id],
                                 ) {
                                     crate::logger::warn(
-                                        "providerdock.db",
+                                        "modelswitcher.db",
                                         &format!("迁移订阅 {} 的旧版密文失败: {}", sub.id, e),
                                     );
                                 }
                             }
                             Err(e) => crate::logger::warn(
-                                "providerdock.db",
+                                "modelswitcher.db",
                                 &format!("迁移订阅 {} 的旧版密文失败: {}", sub.id, e),
                             ),
                         }
@@ -95,7 +95,7 @@ impl Db {
                     // Keep the raw ciphertext untouched and remember that the key is
                     // unavailable, so later saves never overwrite it with an empty key.
                     crate::logger::warn(
-                        "providerdock.db",
+                        "modelswitcher.db",
                         &format!("解密订阅 {} 的 API Key 失败（保留原密文）: {}", sub.id, e),
                     );
                     sub.key_unavailable = true;
@@ -155,7 +155,7 @@ impl Db {
             }
         } else {
             crypto::encrypt_checked(&s.api_key).map_err(|e| {
-                crate::logger::warn("providerdock.db", &format!("加密订阅 API Key 失败: {}", e));
+                crate::logger::warn("modelswitcher.db", &format!("加密订阅 API Key 失败: {}", e));
                 rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e)))
             })?
         };

@@ -98,17 +98,6 @@ html[data-ui-motion="off"] {
   }
 }
 
-@keyframes ui-widget-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes ui-list-item-in {
   from {
     opacity: 0;
@@ -152,10 +141,6 @@ html[data-ui-motion="off"] .ui-update-dot {
   animation: ui-pop-in var(--ui-motion-fast) var(--ui-motion-ease) both;
 }
 
-.ui-widget-in {
-  animation: ui-widget-in var(--ui-motion-base) var(--ui-motion-ease) both;
-}
-
 .ui-list-item {
   animation: ui-list-item-in var(--ui-motion-fast) var(--ui-motion-ease) both;
   animation-delay: calc(var(--ui-stagger) * var(--ui-index, 0));
@@ -171,13 +156,6 @@ html[data-ui-motion="off"] .ui-update-dot {
 
 .ui-toggle-chip:active {
   transform: scale(0.92);
-}
-
-.ui-surface-ease {
-  transition:
-    background-color var(--ui-motion-base) linear,
-    border-color var(--ui-motion-base) linear,
-    border-radius var(--ui-motion-base) var(--ui-motion-ease);
 }
 
 .ui-sidebar {

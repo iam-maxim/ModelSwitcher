@@ -70,7 +70,7 @@
 		200000000000000000000801 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		200000000000000000000802 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		200000000000000000000803 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
-		200000000000000000000901 /* ProviderDock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ProviderDock.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000901 /* ModelSwitcher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ModelSwitcher.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000902 /* QuotaWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuotaWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -154,7 +154,7 @@
 		600000000000000000000006 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				200000000000000000000901 /* ProviderDock.app */,
+				200000000000000000000901 /* ModelSwitcher.app */,
 				200000000000000000000902 /* QuotaWidgetExtension.appex */,
 			);
 			name = Products;
@@ -178,8 +178,8 @@
 				800000000000000000000001 /* PBXTargetDependency */,
 			);
 			name = QuotaWidgetApp;
-			productName = "ProviderDock";
-			productReference = 200000000000000000000901 /* ProviderDock.app */;
+			productName = "ModelSwitcher";
+			productReference = 200000000000000000000901 /* ModelSwitcher.app */;
 			productType = "com.apple.product-type.application";
 		};
 		500000000000000000000002 /* QuotaWidgetExtension */ = {
@@ -356,8 +356,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.agent.provider.dock.host;
-				PRODUCT_NAME = "ProviderDock";
+				PRODUCT_BUNDLE_IDENTIFIER = com.agent.model.switcher.host;
+				PRODUCT_NAME = "ModelSwitcher";
 			};
 			name = Debug;
 		};
@@ -371,8 +371,8 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.agent.provider.dock.host;
-				PRODUCT_NAME = "ProviderDock";
+				PRODUCT_BUNDLE_IDENTIFIER = com.agent.model.switcher.host;
+				PRODUCT_NAME = "ModelSwitcher";
 			};
 			name = Release;
 		};
@@ -387,7 +387,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.agent.provider.dock.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agent.model.switcher.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};
@@ -404,7 +404,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.agent.provider.dock.widget;
+				PRODUCT_BUNDLE_IDENTIFIER = com.agent.model.switcher.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};

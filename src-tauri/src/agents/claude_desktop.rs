@@ -201,7 +201,7 @@ impl Agent for ClaudeDesktopAgent {
     }
 
     fn is_installed(&self) -> bool {
-        application_exists(&["Claude"]) || claude_desktop_dir(false).is_dir()
+        application_exists(&["Claude"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -252,7 +252,7 @@ impl Agent for ClaudeDesktopAgent {
             0 => "claude-sonnet-5-5".into(),
             1 => "claude-opus-5-5".into(),
             2 => "claude-haiku-5-5".into(),
-            _ => format!("claude-sonnet-5-5-providerdock-{}", index),
+            _ => format!("claude-sonnet-5-5-modelswitcher-{}", index),
         }
     }
 
@@ -366,13 +366,13 @@ impl Agent for ClaudeDesktopAgent {
         let mut listed = false;
         for e in entries.iter_mut() {
             if e.get("id").and_then(|v| v.as_str()) == Some(profile_id()) {
-                e["name"] = json!("ProviderDock");
+                e["name"] = json!("ModelSwitcher");
                 listed = true;
                 break;
             }
         }
         if !listed {
-            entries.push(json!({"id": profile_id(), "name": "ProviderDock"}));
+            entries.push(json!({"id": profile_id(), "name": "ModelSwitcher"}));
         }
         meta["entries"] = Value::Array(entries);
         meta["appliedId"] = json!(profile_id());
@@ -451,9 +451,9 @@ impl Agent for ClaudeDesktopAgent {
             .any(|m| is_remote_mcp_transport(&str_field(m, "transport")));
         let bridge_exe = if has_remote {
             let exe = std::env::current_exe()
-                .map_err(|e| format!("无法获取 ProviderDock 可执行文件路径: {}", e))?;
+                .map_err(|e| format!("无法获取 ModelSwitcher 可执行文件路径: {}", e))?;
             if !exe.is_absolute() {
-                return Err("ProviderDock 可执行文件路径不是绝对路径".into());
+                return Err("ModelSwitcher 可执行文件路径不是绝对路径".into());
             }
             Some(exe)
         } else {

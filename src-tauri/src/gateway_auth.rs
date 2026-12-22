@@ -13,7 +13,7 @@ fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Load or atomically create `~/.providerdock/.gateway.token` (`0o600` on Unix).
+/// Load or atomically create `~/.modelswitcher/.gateway.token` (`0o600` on Unix).
 /// Returns `(token, was_newly_created)`.
 pub fn ensure_gateway_auth_token() -> (String, bool) {
     let Ok(mut guard) = GATEWAY_TOKEN_CACHE.lock() else {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-pub const APP_DIR_NAME: &str = ".providerdock";
+pub const APP_DIR_NAME: &str = ".modelswitcher";
 
 pub fn app_dir() -> PathBuf {
     home_dir()
@@ -56,7 +56,7 @@ pub fn icloud_drive_root() -> Option<PathBuf> {
 }
 
 pub fn icloud_service_dir() -> Option<PathBuf> {
-    icloud_drive_root().map(|r| r.join("ProviderDock"))
+    icloud_drive_root().map(|r| r.join("ModelSwitcher"))
 }
 
 pub fn central_skills_dir() -> PathBuf {
@@ -179,20 +179,20 @@ mod tests {
             "~"
         );
         assert_eq!(
-            display_path_with_home(Path::new("/Users/alice/.providerdock/skills"), Some(home)),
-            format!("~{sep}.providerdock/skills")
+            display_path_with_home(Path::new("/Users/alice/.modelswitcher/skills"), Some(home)),
+            format!("~{sep}.modelswitcher/skills")
         );
         assert_eq!(
-            display_path_with_home(Path::new("/Users/alice2/.providerdock/skills"), Some(home)),
-            "/Users/alice2/.providerdock/skills"
+            display_path_with_home(Path::new("/Users/alice2/.modelswitcher/skills"), Some(home)),
+            "/Users/alice2/.modelswitcher/skills"
         );
         assert_eq!(
-            display_path_with_home(Path::new("/opt/providerdock/skills"), Some(home)),
-            "/opt/providerdock/skills"
+            display_path_with_home(Path::new("/opt/modelswitcher/skills"), Some(home)),
+            "/opt/modelswitcher/skills"
         );
         assert_eq!(
-            display_path_with_home(Path::new("/Users/alice/.providerdock/skills"), None),
-            "/Users/alice/.providerdock/skills"
+            display_path_with_home(Path::new("/Users/alice/.modelswitcher/skills"), None),
+            "/Users/alice/.modelswitcher/skills"
         );
     }
 }

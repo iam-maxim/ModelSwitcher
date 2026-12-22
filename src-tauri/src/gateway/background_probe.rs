@@ -43,7 +43,7 @@ pub fn redirect_to_default_binding(
         provider,
         probe_redirected: true,
         original_model: incoming_model.to_string(),
-        thinking_fallback_direction: route.thinking_fallback_direction,
+        thinking_mappings: None,
     };
     true
 }
@@ -75,7 +75,7 @@ mod tests {
             provider: None,
             probe_redirected: false,
             original_model: String::new(),
-            thinking_fallback_direction: crate::model::ThinkingFallbackDirection::Up,
+            thinking_mappings: None,
         };
         assert!(!redirect_to_default_binding(
             &mut route,
@@ -104,7 +104,7 @@ mod tests {
             provider: None,
             probe_redirected: false,
             original_model: String::new(),
-            thinking_fallback_direction: crate::model::ThinkingFallbackDirection::Up,
+            thinking_mappings: None,
         };
         assert!(redirect_to_default_binding(
             &mut not_found_route,
@@ -127,12 +127,12 @@ mod tests {
             provider: None,
             probe_redirected: false,
             original_model: String::new(),
-            thinking_fallback_direction: crate::model::ThinkingFallbackDirection::Up,
+            thinking_mappings: None,
         };
         assert!(redirect_to_default_binding(
             &mut other_route,
             "claude-desktop",
-            "claude-sonnet-4-5-providerdock-6",
+            "claude-sonnet-4-5-modelswitcher-6",
             &subs,
             "sub_def",
             "glm-5.4",
@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(other_route.model_id, "glm-5.4");
         assert_eq!(
             other_route.original_model,
-            "claude-sonnet-4-5-providerdock-6"
+            "claude-sonnet-4-5-modelswitcher-6"
         );
     }
 }

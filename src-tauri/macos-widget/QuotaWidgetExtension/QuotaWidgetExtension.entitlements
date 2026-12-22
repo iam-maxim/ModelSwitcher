@@ -8,7 +8,7 @@
 	<true/>
 	<key>com.apple.security.temporary-exception.shared-preference.read-write</key>
 	<array>
-		<string>group.com.agent.provider.dock</string>
+		<string>group.com.agent.model.switcher</string>
 	</array>
 </dict>
 </plist>

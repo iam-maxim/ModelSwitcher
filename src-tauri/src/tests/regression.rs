@@ -52,9 +52,9 @@ fn regression_security_and_parsing_guards() {
     assert!(updated.contains("\"deepseek-chat\""), "updated value missing:\n{updated}");
 
     // 5. Codex 还原走 toml_edit 删表/删键，并保留被删表前的用户注释
-    let managed_cfg = "model_provider = \"providerdock\"\nmodel_catalog_json = \"/tmp/catalog.json\"\n\n# keep me\n[model_providers.providerdock]\nbase_url = \"http://127.0.0.1:1/v1\"\n\n[model_providers.user]\nbase_url = \"https://example.com/v1\"\n";
+    let managed_cfg = "model_provider = \"modelswitcher\"\nmodel_catalog_json = \"/tmp/catalog.json\"\n\n# keep me\n[model_providers.modelswitcher]\nbase_url = \"http://127.0.0.1:1/v1\"\n\n[model_providers.user]\nbase_url = \"https://example.com/v1\"\n";
     let cleaned = crate::agents::codex::strip_codex_managed_config(managed_cfg);
-    assert!(!cleaned.contains("model_providers.providerdock"), "got:\n{cleaned}");
+    assert!(!cleaned.contains("model_providers.modelswitcher"), "got:\n{cleaned}");
     assert!(!cleaned.contains("model_catalog_json"), "got:\n{cleaned}");
     assert!(!cleaned.contains("model_provider ="), "got:\n{cleaned}");
     assert!(cleaned.contains("[model_providers.user]"), "got:\n{cleaned}");

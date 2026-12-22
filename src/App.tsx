@@ -18,7 +18,6 @@ import {
   ReloadOutlined,
   MenuUnfoldOutlined,
   MenuFoldOutlined,
-  AppstoreOutlined,
 } from "@ant-design/icons";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AppProvider, useSnapshot, useToast, useUpdater } from "./store";
@@ -265,16 +264,6 @@ function TitleBar({
               />
               <span>{gatewayRunning ? "网关运行中" : "网关未运行"}</span>
             </Button>
-          </Tooltip>
-          <Tooltip title={settings.floatVisible ? "悬浮窗总览已开启" : "悬浮窗总览已关闭"}>
-            <Button
-              size="small"
-              type="text"
-              icon={<AppstoreOutlined style={{ color: settings.floatVisible ? token.colorSuccess : undefined }} />}
-              onClick={() => {
-                api.toggleFloatingWidget().catch((e) => toast(`⚠ 打开悬浮窗失败: ${String(e)}`));
-              }}
-            />
           </Tooltip>
           <Tooltip title="刷新全部额度">
             <Button

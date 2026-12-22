@@ -15,7 +15,7 @@ extern "C" {
     ) -> i32;
 }
 
-/// 为 macOS 上的指定目录应用「蓝色文件夹 + ProviderDock 图标徽章」自定义图标。
+/// 为 macOS 上的指定目录应用「蓝色文件夹 + ModelSwitcher 图标徽章」自定义图标。
 /// 若目录已存在 `Icon\r` 自定义图标资源则跳过，避免重复写入触发 iCloud 冗余同步。
 pub fn apply_folder_icon(dir: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -136,7 +136,7 @@ impl IcloudStorage {
             .map_err(|e| format!("创建 iCloud 服务目录失败 {}: {}", self.profile_dir.display(), e))?;
         if self.apply_icon {
             if let Err(e) = apply_folder_icon(&self.service_dir) {
-                crate::logger::warn("providerdock.sync", &format!("设置 iCloud 目录图标失败: {}", e));
+                crate::logger::warn("modelswitcher.sync", &format!("设置 iCloud 目录图标失败: {}", e));
             }
         }
         Ok(())

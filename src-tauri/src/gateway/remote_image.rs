@@ -296,7 +296,7 @@ async fn resolve_ref(
             let pinned_client = build_pinned_image_client(&host, resolved_addrs.as_deref())?;
             let mut req = pinned_client
                 .get(validated_url.clone())
-                .header("user-agent", "ProviderDock-Gateway/1.0");
+                .header("user-agent", "ModelSwitcher-Gateway/1.0");
 
             // Attach Gemini auth key strictly on the initial verified Gemini host only.
             if hops == 0
@@ -669,7 +669,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_non_image_local_file_and_ssrf_urls() {
-        let dir = std::env::temp_dir().join(format!("providerdock-img-sec-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("modelswitcher-img-sec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).ok();
         let secret = dir.join("secret.txt");
         std::fs::write(&secret, b"top-secret-password").unwrap();
@@ -705,7 +705,7 @@ mod tests {
 
     /// A 1x1 PNG written to a temp file, standing in for a local clipboard attachment.
     fn tmp_png(tag: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("providerdock-img-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("modelswitcher-img-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).ok();
         let path = dir.join(format!("{tag}.png"));
         std::fs::write(

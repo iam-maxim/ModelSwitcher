@@ -1,9 +1,7 @@
 use crate::agents::{build_exposed_model_map, Agent};
-use crate::model::{
-    ordered_bindings_default_first, AgentConfigPlan, ModelSpec, SubscriptionAccount,
-    ThinkingFallbackDirection,
-};
+use crate::model::{ordered_bindings_default_first, AgentConfigPlan, ModelSpec, SubscriptionAccount};
 use crate::providers::Provider;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub struct RouteResolution {
@@ -17,8 +15,9 @@ pub struct RouteResolution {
     pub probe_redirected: bool,
     /// 改道前的原始模型名（`probe_redirected` 为 true 时有值）。
     pub original_model: String,
-    /// 本 Agent 的思考档位缺失自动映射方向。
-    pub thinking_fallback_direction: ThinkingFallbackDirection,
+    /// 本 Agent 的思考档位映射；`None` 表示该 Agent 不支持或未配置映射。
+    /// 保存为 clone 以避免把 `plans` 的生命周期绑到返回值上。
+    pub thinking_mappings: Option<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 /// Resolve the target subscription, provider, and real upstream model id for an incoming request.
@@ -32,13 +31,20 @@ pub fn resolve_route(
     let mut target_sub_id = String::new();
     let mut resolved_model = incoming_model.to_string();
     let normalized = agent.normalize_incoming_model(incoming_model);
-    let mut thinking_fallback_direction = ThinkingFallbackDirection::default();
+    let mut thinking_mappings = None;
 
     for p in plans {
         if p.agent_id != agent_id {
             continue;
         }
-        thinking_fallback_direction = p.thinking_fallback_direction;
+        if p.thinking_auto_map {
+            let tiers = agent.thinking_tiers();
+            if !tiers.is_empty() {
+                thinking_mappings = Some(crate::agents::automatic_thinking_mappings(p, subs, &tiers));
+            }
+        } else if !p.thinking_level_mappings.is_empty() {
+            thinking_mappings = Some(p.thinking_level_mappings.clone());
+        }
         let ordered = ordered_bindings_default_first(p);
         // 先精确匹配原始 model ID，避免把合法自定义 ID 的 -high 等后缀误当档位。
         for b in &ordered {
@@ -104,7 +110,7 @@ pub fn resolve_route(
                 provider,
                 probe_redirected: false,
                 original_model: String::new(),
-                thinking_fallback_direction,
+                thinking_mappings,
             };
         }
     }
@@ -118,6 +124,6 @@ pub fn resolve_route(
         provider: None,
         probe_redirected: false,
         original_model: String::new(),
-        thinking_fallback_direction,
+        thinking_mappings,
     }
 }

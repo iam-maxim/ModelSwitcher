@@ -47,10 +47,10 @@ export function AgentSidebarList({ agents }: { agents: AgentInfo[] }) {
               />
               <Flex vertical style={{ minWidth: 0, flex: 1 }}>
                 <Text
-                  strong
                   ellipsis
                   style={{
                     fontSize: 13,
+                    fontWeight: 400,
                     lineHeight: "18px",
                     color: selected ? "#FFFFFF" : undefined,
                   }}

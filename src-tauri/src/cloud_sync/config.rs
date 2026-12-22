@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_SYNC_INTERVAL_SECONDS: u64 = 1800;
 pub const MIN_SYNC_INTERVAL_SECONDS: u64 = 30;
-pub const DEFAULT_S3_ROOT_DIR: &str = "providerdock-sync";
+pub const DEFAULT_S3_ROOT_DIR: &str = "modelswitcher-sync";
 pub const DEFAULT_PROFILE: &str = "default";
 pub const META_FILENAME: &str = "meta.json";
 pub const BACKUP_FILENAME: &str = "backup.json";
@@ -28,11 +28,6 @@ pub const SYNCED_SETTING_KEYS: &[&str] = &[
     "highContrast",
     "customAccent",
     "uiAnimations",
-    "floatOpacity",
-    "floatVisible",
-    "floatAlwaysOnTop",
-    "floatEffect",
-    "winWidgetMode",
 ];
 
 pub fn is_synced_setting_key(key: &str) -> bool {

@@ -103,7 +103,7 @@ pub(crate) fn preflight(head: &HttpHead, app: &dyn GatewayHost) -> Preflight {
     if head.path == "/health" {
         return Preflight::Respond {
             status: 200,
-            body: r#"{"status":"ok","service":"providerdock-gateway"}"#,
+            body: r#"{"status":"ok","service":"modelswitcher-gateway"}"#,
         };
     }
     if head.origin.as_deref().is_some_and(|o| !o.trim().is_empty()) {
@@ -159,7 +159,7 @@ pub async fn handle_request(
         write_simple(
             &mut socket,
             200,
-            br#"{"status":"ok","service":"providerdock-gateway"}"#,
+            br#"{"status":"ok","service":"modelswitcher-gateway"}"#,
             "application/json",
         )
         .await;
@@ -318,7 +318,7 @@ pub async fn handle_request(
 
     if let Err(e) = crate::net_guard::validate_http_endpoint_url(&upstream_req.url, "上游地址") {
         crate::logger::warn(
-            "providerdock.gateway",
+            "modelswitcher.gateway",
             &format!("Rejected unsafe upstream endpoint: {}", e),
         );
         write_protocol_error(
@@ -351,7 +351,7 @@ pub async fn handle_request(
         Err(e) => {
             let safe_err = e.without_url();
             crate::logger::warn(
-                "providerdock.gateway",
+                "modelswitcher.gateway",
                 &format!("Upstream request failed: {}", safe_err),
             );
             write_protocol_error(
@@ -467,7 +467,7 @@ fn log_forwarding(
         String::new()
     };
     crate::logger::info(
-        "providerdock.gateway",
+        "modelswitcher.gateway",
         &format!(
             "Forwarding: {} {} agent={} sub={} model={}->{} stream={} mode={}->{:?} upstream={}{}",
             req.method,

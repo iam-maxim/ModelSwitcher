@@ -5,7 +5,7 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug,
+    command_exists, endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug,
     Agent, AgentDescriptor, PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -19,7 +19,7 @@ pub struct CodeBuddyAgent;
 const MODELS: &str = "~/.codebuddy/models.json";
 const SETTINGS: &str = "~/.codebuddy/settings.json";
 const MCP: &str = "~/.codebuddy/mcp.json";
-const VENDOR: &str = "ProviderDock";
+const VENDOR: &str = "ModelSwitcher";
 const ANTHROPIC_DIRECT_ERR: &str =
     "CodeBuddy 不接受 Anthropic 协议，请改用本地路由或 OpenAI 兼容订阅";
 
@@ -340,7 +340,7 @@ impl Agent for CodeBuddyAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("codebuddy") || config_dir_exists("~/.codebuddy")
+        command_exists("codebuddy")
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -391,7 +391,7 @@ impl Agent for CodeBuddyAgent {
         self.restore()?;
         remove_owned_mcp_entries("codebuddy_mcp", MCP, "mcpServers")?;
         clear_agent_backups_in(&backups_dir(), &["codebuddy", "codebuddy_mcp"]);
-        Ok("已重置 CodeBuddy 的 ProviderDock 配置".into())
+        Ok("已重置 CodeBuddy 的 ModelSwitcher 配置".into())
     }
 }
 
@@ -403,7 +403,7 @@ mod tests {
 
     fn temp_home(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "providerdock-codebuddy-{name}-{}-{}",
+            "modelswitcher-codebuddy-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -443,7 +443,8 @@ mod tests {
             default_binding: default,
             lock_auxiliary_model: false,
             env: Default::default(),
-            thinking_fallback_direction: Default::default(),
+            thinking_auto_map: true,
+            thinking_level_mappings: Default::default(),
         }
     }
 

@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type { UpdateInfo } from "../api";
 
 const ALLOWED_RELEASE_ORIGIN = "https://github.com";
-const ALLOWED_RELEASE_PATH = "/0xec/ProviderDock/releases/";
+const ALLOWED_RELEASE_PATH = "/iam-maxim/ModelSwitcher/releases/";
 
 function isAllowedReleaseUrl(url: string): boolean {
   if (typeof url !== "string" || !url) return false;

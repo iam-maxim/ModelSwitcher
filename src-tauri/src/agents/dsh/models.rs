@@ -135,19 +135,19 @@ fn proxy_route_identity(
     multi_proto: bool,
 ) -> (&'static str, &'static str, &'static str) {
     if !multi_proto {
-        return ("providerdock", "providerdock-llm-pi-ai", "ProviderDock");
+        return ("modelswitcher", "modelswitcher-llm-pi-ai", "ModelSwitcher");
     }
     match proto {
-        WireProtocol::OpenAiChat => ("providerdock", "providerdock-llm-pi-ai", "ProviderDock"),
+        WireProtocol::OpenAiChat => ("modelswitcher", "modelswitcher-llm-pi-ai", "ModelSwitcher"),
         WireProtocol::OpenAiResponses => (
-            "providerdock-responses",
-            "providerdock-llm-pi-ai-responses",
-            "ProviderDock (Responses)",
+            "modelswitcher-responses",
+            "modelswitcher-llm-pi-ai-responses",
+            "ModelSwitcher (Responses)",
         ),
         WireProtocol::Anthropic => (
-            "providerdock-anthropic",
-            "providerdock-llm-pi-ai-anthropic",
-            "ProviderDock (Anthropic)",
+            "modelswitcher-anthropic",
+            "modelswitcher-llm-pi-ai-anthropic",
+            "ModelSwitcher (Anthropic)",
         ),
     }
 }
@@ -325,8 +325,8 @@ pub(crate) fn build_models_plan(ctx: &PlanCtx<'_>) -> BuiltModelsPlan {
             continue;
         }
         let slug = sanitize_route_slug(&sub.id, &mut used_slugs);
-        let provider_key = format!("providerdock-{}", slug);
-        let row_id = format!("providerdock-llm-pi-ai-{}", slug);
+        let provider_key = format!("modelswitcher-{}", slug);
+        let row_id = format!("modelswitcher-llm-pi-ai-{}", slug);
         sub_route_keys.insert(sub.id.clone(), provider_key.clone());
 
         let sub_proto = resolve_sub_protocol(Some(sub));

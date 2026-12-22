@@ -78,7 +78,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                     {
                         if canon_central.starts_with(&canon_target) {
                             crate::logger::warn(
-                                "providerdock.skills",
+                                "modelswitcher.skills",
                                 &format!("跳过迁移 {}：符号链接指向中央目录或其祖先目录", dir_name),
                             );
                             continue;
@@ -90,14 +90,14 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                         .is_ok_and(|m| m.file_type().is_file() && !m.file_type().is_symlink());
                     if !has_skill_md {
                         crate::logger::warn(
-                            "providerdock.skills",
+                            "modelswitcher.skills",
                             &format!("跳过迁移 {}：外部符号链接目录缺少常规 SKILL.md", dir_name),
                         );
                         continue;
                     }
                     if central_path.exists() {
                         crate::logger::warn(
-                            "providerdock.skills",
+                            "modelswitcher.skills",
                             &format!(
                                 "跳过迁移 {}：中央目录已存在同名 Skill，保留本地符号链接",
                                 dir_name
@@ -112,7 +112,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                     if remove_symlink(&entry_path).is_ok() {
                         if link_dir(&central_path, &entry_path).is_ok() {
                             // Strip untrusted metadata from migrated external skills.
-                            let _ = std::fs::remove_file(central_path.join(".providerdock-meta.json"));
+                            let _ = std::fs::remove_file(central_path.join(".modelswitcher-meta.json"));
                             migrated += 1;
                         } else {
                             let _ = std::fs::remove_dir_all(&central_path);
@@ -127,7 +127,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
             if !central_path.exists() {
                 if std::fs::rename(&entry_path, &central_path).is_ok() {
                     if link_dir(&central_path, &entry_path).is_ok() {
-                        let _ = std::fs::remove_file(central_path.join(".providerdock-meta.json"));
+                        let _ = std::fs::remove_file(central_path.join(".modelswitcher-meta.json"));
                         migrated += 1;
                     } else {
                         // Roll back move if symlink creation fails (e.g. Windows without dev mode)
@@ -140,7 +140,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                     if std::fs::rename(&entry_path, &backup_local).is_ok() {
                         if link_dir(&central_path, &entry_path).is_ok() {
                             let _ = std::fs::remove_dir_all(&backup_local);
-                            let _ = std::fs::remove_file(central_path.join(".providerdock-meta.json"));
+                            let _ = std::fs::remove_file(central_path.join(".modelswitcher-meta.json"));
                             migrated += 1;
                         } else {
                             let _ = std::fs::rename(&backup_local, &entry_path);
@@ -155,7 +155,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
             } else {
                 // Do NOT destroy an existing local skill directory on name collision.
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!(
                         "跳过迁移 {}：中央目录已存在同名 Skill，保留本地目录",
                         entry_path.display()
@@ -184,7 +184,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
             }
             if let Err(e) = validate_skill_id(&skill_id) {
                 crate::logger::warn(
-                    "providerdock.skills",
+                    "modelswitcher.skills",
                     &format!("跳过目录名不合法的 Skill {}: {}", skill_id, e),
                 );
                 continue;
@@ -213,7 +213,7 @@ pub fn scan_and_migrate(existing: &[Value]) -> ScanResult {
                         "git".into()
                     };
                 } else {
-                    source = "local · ~/.providerdock/skills".into();
+                    source = "local · ~/.modelswitcher/skills".into();
                 }
             }
             let mut targets = serde_json::Map::new();
@@ -319,6 +319,11 @@ pub fn delete_skill_files(skill_id: &str) -> Result<(), String> {
 pub fn skill_agents() -> Vec<Value> {
     agents_with_skills()
         .into_iter()
+        .filter(|(id, _, _)| {
+            agents::registry()
+                .get(id)
+                .is_some_and(|agent| agent.is_installed())
+        })
         .map(|(id, name, dir)| json!({"id": id, "name": name, "skillsDir": dir}))
         .collect()
 }

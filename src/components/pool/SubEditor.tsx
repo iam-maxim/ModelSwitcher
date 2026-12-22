@@ -267,7 +267,7 @@ export function SubEditor({ open, sub, onClose, onSaved }: { open: boolean; sub:
                 <Text type="secondary" style={{ fontSize: 12 }}>分钟</Text>
               </Flex>
             </MacFormRow>
-            <MacFormRow label="悬浮窗显示" last>
+            <MacFormRow label="小组件显示" last>
               <Form.Item name="showInFloating" valuePropName="checked" style={{ marginBottom: 0 }}>
                 <Switch size="small" />
               </Form.Item>

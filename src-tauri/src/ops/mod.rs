@@ -3,12 +3,11 @@
 //! Split by domain: each submodule owns one persisted slice (agent plans,
 //! subscriptions, MCP servers, skills, logs/analytics, settings/gateway).
 //! Dependency direction is one-way: `commands -> ops -> state/agents/...`,
-//! plus domain-internal helpers in `common` and cross-emit hooks in `hooks`.
+//! plus domain-internal helpers in `common`.
 
 pub mod agents_ops;
 pub mod cloud_sync;
 pub mod common;
-pub mod hooks;
 pub mod mcp;
 pub mod mcp_bridge;
 pub mod mcp_probe;
@@ -19,4 +18,3 @@ pub mod settings;
 pub mod skills_ops;
 pub mod subscriptions;
 pub mod usage;
-

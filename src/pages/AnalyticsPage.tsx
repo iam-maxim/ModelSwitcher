@@ -289,14 +289,17 @@ export default function AnalyticsPage() {
 
   const agentOptions = useMemo(() => {
     const opts = new Map<string, { label: string; glyph?: string }>();
+    const currentKey = `${range}-${metricIdx}-${agentFilter}`;
+    const activeAgents = chartState.key === currentKey ? data?.byAgent ?? [] : [];
+    const activeNames = new Set(activeAgents.map((entry) => entry.name.toLowerCase()));
     for (const a of agents) {
-      opts.set(a.id, { label: a.name, glyph: a.glyph });
-    }
-    for (const l of usageLogs) {
-      if (!l.agent) continue;
-      if (!agentIndex.has(l.agent.toLowerCase()) && !opts.has(l.agent)) {
-        opts.set(l.agent, { label: l.agent });
+      if (activeNames.has(a.id.toLowerCase()) || activeNames.has(a.name.toLowerCase())) {
+        opts.set(a.id, { label: a.name, glyph: a.glyph });
       }
+    }
+    for (const entry of activeAgents) {
+      if (!entry.name || entry.requests <= 0 || agentIndex.has(entry.name.toLowerCase())) continue;
+      opts.set(entry.name, { label: entry.name });
     }
     return [
       { label: "全部 Agent", value: "all" },
@@ -324,7 +327,18 @@ export default function AnalyticsPage() {
         ),
       })),
     ];
-  }, [agents, usageLogs, agentIndex, iconColor]);
+  }, [agents, agentIndex, iconColor, data, chartState.key, range, metricIdx, agentFilter]);
+
+  useEffect(() => {
+    const currentKey = `${range}-${metricIdx}-${agentFilter}`;
+    if (agentFilter === "all" || chartState.key !== currentKey || !data) return;
+    const hasData = data.byAgent.some(
+      (entry) =>
+        entry.name.toLowerCase() === agentFilter.toLowerCase() ||
+        agentIndex.get(entry.name.toLowerCase())?.id === agentFilter,
+    );
+    if (!hasData) setAgentFilter("all");
+  }, [agentFilter, range, metricIdx, chartState.key, data, agentIndex]);
 
   const clearLogs = () => {
     const count = Math.max(logTotal, usageLogs.length);
@@ -772,4 +786,3 @@ export default function AnalyticsPage() {
     </Flex>
   );
 }
-

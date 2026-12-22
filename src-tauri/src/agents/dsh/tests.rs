@@ -7,7 +7,7 @@ use yaml_edit::Document;
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "providerdock-dsh-agent-test-{}-{}-{}",
+        "modelswitcher-dsh-agent-test-{}-{}-{}",
         name,
         std::process::id(),
         Local::now().timestamp_nanos_opt().unwrap_or(0)
@@ -100,7 +100,8 @@ fn sample_plan(route_mode: &str) -> AgentConfigPlan {
         },
         lock_auxiliary_model: false,
         env: Default::default(),
-        thinking_fallback_direction: Default::default(),
+        thinking_auto_map: true,
+        thinking_level_mappings: Default::default(),
     }
 }
 
@@ -119,7 +120,7 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     );
     assert_eq!(
         built.default_pair,
-        Some(("providerdock".into(), "deepseek-chat".into()))
+        Some(("modelswitcher".into(), "deepseek-chat".into()))
     );
     assert!(built.block_yaml.contains("'off': null"), "yaml:\n{}", built.block_yaml);
 
@@ -139,7 +140,7 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     let chat_cfg = rows.get(0).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
     assert_eq!(
         chat_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
-        "providerdock"
+        "modelswitcher"
     );
     assert_eq!(
         chat_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
@@ -192,7 +193,7 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     let resp_cfg = rows.get(1).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
     assert_eq!(
         resp_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
-        "providerdock-responses"
+        "modelswitcher-responses"
     );
     assert_eq!(
         resp_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
@@ -216,7 +217,7 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     let anth_cfg = rows.get(2).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
     assert_eq!(
         anth_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
-        "providerdock-anthropic"
+        "modelswitcher-anthropic"
     );
     assert_eq!(
         anth_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
@@ -249,18 +250,18 @@ fn direct_mode_writes_per_sub_routes_and_omits_empty_credentials() {
     assert_eq!(
         built
             .managed_creds
-            .get("PROVIDERDOCK_SUB_CHAT_API_KEY")
+            .get("MODELSWITCHER_SUB_CHAT_API_KEY")
             .map(String::as_str),
         Some("sk-chat-secret")
     );
     assert_eq!(
         built
             .managed_creds
-            .get("PROVIDERDOCK_SUB_RESP_API_KEY")
+            .get("MODELSWITCHER_SUB_RESP_API_KEY")
             .map(String::as_str),
         Some("sk-resp-secret")
     );
-    assert!(!built.managed_creds.contains_key("PROVIDERDOCK_SUB_ANTH_API_KEY"));
+    assert!(!built.managed_creds.contains_key("MODELSWITCHER_SUB_ANTH_API_KEY"));
 
     let parsed: Document = built.block_yaml.parse().unwrap();
     let rows = parsed
@@ -285,7 +286,7 @@ fn direct_mode_writes_per_sub_routes_and_omits_empty_credentials() {
             .as_scalar()
             .unwrap()
             .as_string(),
-        "providerdock-sub-chat"
+        "modelswitcher-sub-chat"
     );
     assert_eq!(
         rows.get(0)
@@ -334,7 +335,7 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         "refs:\n",
         "  # keep this comment\n",
         "  USER_CUSTOM_KEY: sk-user\n",
-        "  PROVIDERDOCK_OLD_KEY: stale\n",
+        "  MODELSWITCHER_OLD_KEY: stale\n",
         "records:\n",
         "  llm-pi-ai/openai-codex:\n",
         "    kind: grant\n",
@@ -344,7 +345,7 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         "foreignKey: keep-me\n",
     );
     let mut managed = BTreeMap::new();
-    managed.insert("PROVIDERDOCK_GATEWAY_API_KEY".into(), "local-gateway-token".into());
+    managed.insert("MODELSWITCHER_GATEWAY_API_KEY".into(), "local-gateway-token".into());
     let updated = update_credentials_yaml(existing, &managed).unwrap().unwrap();
     assert!(updated.contains("# user credentials section"), "got:\n{}", updated);
     assert!(updated.contains("# keep this comment"), "got:\n{}", updated);
@@ -357,14 +358,14 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         "sk-user"
     );
     assert_eq!(
-        refs.get("PROVIDERDOCK_GATEWAY_API_KEY")
+        refs.get("MODELSWITCHER_GATEWAY_API_KEY")
             .unwrap()
             .as_scalar()
             .unwrap()
             .as_string(),
         "local-gateway-token"
     );
-    assert!(refs.get("PROVIDERDOCK_OLD_KEY").is_none());
+    assert!(refs.get("MODELSWITCHER_OLD_KEY").is_none());
     assert_eq!(
         doc.get_mapping("records")
             .unwrap()
@@ -399,7 +400,7 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         m_doc
             .get_mapping("refs")
             .unwrap()
-            .get("PROVIDERDOCK_GATEWAY_API_KEY")
+            .get("MODELSWITCHER_GATEWAY_API_KEY")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -409,7 +410,7 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
 
     // 3. 剥离后若无剩余键返回 None
     let empty_after = update_credentials_yaml(
-        "version: 1\nrefs:\n  PROVIDERDOCK_GATEWAY_API_KEY: x\n",
+        "version: 1\nrefs:\n  MODELSWITCHER_GATEWAY_API_KEY: x\n",
         &BTreeMap::new(),
     )
     .unwrap();
@@ -434,7 +435,7 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         flow_doc
             .get_mapping("refs")
             .unwrap()
-            .get("PROVIDERDOCK_GATEWAY_API_KEY")
+            .get("MODELSWITCHER_GATEWAY_API_KEY")
             .unwrap()
             .as_scalar()
             .unwrap()
@@ -490,7 +491,7 @@ fn proxy_mode_disambiguates_duplicate_model_ids_across_subscriptions() {
     assert_eq!(
         built.default_pair,
         Some((
-            "providerdock".to_string(),
+            "modelswitcher".to_string(),
             "glm-5.3@openai-compatible-2".to_string()
         ))
     );
@@ -620,7 +621,7 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
         .unwrap();
     assert_eq!(
         web_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
-        "providerdock"
+        "modelswitcher"
     );
     assert_eq!(
         web_cfg.get("model").unwrap().as_scalar().unwrap().as_string(),
@@ -687,7 +688,7 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
     // reset_dsh_in 清理并保留用户手写凭据
     fs::write(
         &creds_path,
-        "version: 1\nrefs:\n  USER_KEY: keep\n  PROVIDERDOCK_GATEWAY_API_KEY: token\n",
+        "version: 1\nrefs:\n  USER_KEY: keep\n  MODELSWITCHER_GATEWAY_API_KEY: token\n",
     )
     .unwrap();
     setup_dsh_at(&ctx, &home, &backups).unwrap();
@@ -699,7 +700,7 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
         refs_reset.get("USER_KEY").unwrap().as_scalar().unwrap().as_string(),
         "keep"
     );
-    assert!(refs_reset.get("PROVIDERDOCK_GATEWAY_API_KEY").is_none());
+    assert!(refs_reset.get("MODELSWITCHER_GATEWAY_API_KEY").is_none());
     assert!(!backups.join(BACKUP_KEY_PATCH).exists());
     assert!(!backups.join(BACKUP_KEY_CREDS).exists());
     assert!(!backups.join(BACKUP_KEY_PROFILES).exists());

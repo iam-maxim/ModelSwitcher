@@ -1,6 +1,6 @@
 //! Built-in zero-dependency stdio <-> remote HTTP/SSE MCP bridge.
 //!
-//! Invoked via `ProviderDock mcp-bridge ...` so Claude Desktop (which only
+//! Invoked via `ModelSwitcher mcp-bridge ...` so Claude Desktop (which only
 //! accepts `stdio` command entries in `claude_desktop_config.json`) can connect
 //! to remote Streamable HTTP or Legacy SSE MCP servers without Node/Python.
 
@@ -31,7 +31,7 @@ use tokio::sync::{watch, Mutex, RwLock};
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 const DEFAULT_MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
-/// CLI entrypoint for `ProviderDock mcp-bridge ...`.
+/// CLI entrypoint for `ModelSwitcher mcp-bridge ...`.
 /// Must remain completely headless: never initializes Tauri, GUI, or SQLite.
 pub fn run_cli(args: Vec<String>) -> i32 {
     let config = match resolve_bridge_runtime_config(&args, |k| std::env::var(k).ok()) {

@@ -1,11 +1,11 @@
-//! MiMo Code：用 JSONC CST 写 `provider.providerdock`，npm 固定为 OpenAI 兼容适配器。
+//! MiMo Code：用 JSONC CST 写 `provider.modelswitcher`，npm 固定为 OpenAI 兼容适配器。
 //!
 //! 非 Chat 协议直接返回错误，不把 Anthropic / Responses 折进这个适配器。
 //! 直写出现第二组 baseURL 或 apiKey 时也返回错误，避免多订阅串到同一个上游。
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, config_dir_exists, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
+    command_exists, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
     PlanCtx,
 };
 use crate::model::{AgentBinding, WireProtocol};
@@ -19,13 +19,6 @@ pub struct MimoCodeAgent;
 const NON_CHAT_ERR: &str = "MiMo Code 适配器只写 @ai-sdk/openai-compatible，Anthropic / Responses 订阅请改用支持该协议的 harness";
 const MULTI_UPSTREAM_ERR: &str = "MiMo Code 这一版只有一个 provider 的 baseURL 与 apiKey，多个订阅会串到同一上游，请改用本地路由或只保留一个订阅";
 const MCP_ERR: &str = "MiMo Code 的 MCP 配置路径未在官方文档确认";
-
-fn mimo_home() -> PathBuf {
-    match std::env::var("MIMOCODE_HOME") {
-        Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim()),
-        _ => expand_home("~/.config/mimocode"),
-    }
-}
 
 fn config_template() -> String {
     match std::env::var("MIMOCODE_HOME") {
@@ -119,7 +112,7 @@ fn prepare(ctx: &PlanCtx<'_>) -> Result<Prepared, String> {
         models.insert(exposed_id.clone(), json!({ "name": display }));
         if binding.sub_id == default_binding.sub_id && binding.model_id == default_binding.model_id
         {
-            default_model = format!("providerdock/{exposed_id}");
+            default_model = format!("modelswitcher/{exposed_id}");
         }
     }
     let (base_url, api_key) = if proxy {
@@ -150,9 +143,9 @@ fn render(ctx: &PlanCtx<'_>) -> Result<String, String> {
     let providers = obj.object_value_or_set("provider");
     cst_set_prop(
         &providers,
-        "providerdock",
+        "modelswitcher",
         &json!({
-            "name": "ProviderDock",
+            "name": "ModelSwitcher",
             "npm": "@ai-sdk/openai-compatible",
             "only_configured_models": true,
             "options": {
@@ -177,7 +170,7 @@ fn strip_managed() -> Result<(), String> {
         return Ok(());
     };
     if let Some(providers) = obj.object_value("provider") {
-        cst_remove_prop(&providers, "providerdock");
+        cst_remove_prop(&providers, "modelswitcher");
     }
     let model = obj
         .get("model")
@@ -186,7 +179,7 @@ fn strip_managed() -> Result<(), String> {
         .and_then(|value| value.as_str().map(str::to_string));
     if model
         .as_deref()
-        .is_some_and(|name| name.starts_with("providerdock/"))
+        .is_some_and(|name| name.starts_with("modelswitcher/"))
     {
         cst_remove_prop(&obj, "model");
     }
@@ -203,7 +196,7 @@ impl Agent for MimoCodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("mimo") || mimo_home().is_dir() || config_dir_exists("~/.config/mimocode")
+        command_exists("mimo")
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -242,7 +235,7 @@ impl Agent for MimoCodeAgent {
     fn reset_to_factory_default(&self) -> Result<String, String> {
         strip_managed()?;
         clear_agent_backups_in(&backups_dir(), &["mimocode"]);
-        Ok("已重置 MiMo Code 的 ProviderDock 配置".into())
+        Ok("已重置 MiMo Code 的 ModelSwitcher 配置".into())
     }
 }
 
@@ -254,7 +247,7 @@ mod tests {
 
     fn temp_home(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "providerdock-mimocode-{name}-{}-{}",
+            "modelswitcher-mimocode-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -294,7 +287,8 @@ mod tests {
             default_binding: default,
             lock_auxiliary_model: false,
             env: Default::default(),
-            thinking_fallback_direction: Default::default(),
+            thinking_auto_map: true,
+            thinking_level_mappings: Default::default(),
         }
     }
 
@@ -331,22 +325,22 @@ mod tests {
         assert!(text.contains("https://example.invalid/mimocode.json"));
         let value = crate::agents::config_io::read_jsonc_strict(&path).unwrap();
         assert_eq!(
-            value["provider"]["providerdock"]["npm"],
+            value["provider"]["modelswitcher"]["npm"],
             "@ai-sdk/openai-compatible"
         );
         assert_eq!(
-            value["provider"]["providerdock"]["options"]["baseURL"],
+            value["provider"]["modelswitcher"]["options"]["baseURL"],
             "http://127.0.0.1:18080/route/mimocode/v1"
         );
         assert_eq!(
-            value["provider"]["providerdock"]["options"]["apiKey"],
+            value["provider"]["modelswitcher"]["options"]["apiKey"],
             "local-gateway-token"
         );
         assert_eq!(value["provider"]["xiaomi"]["name"], "Xiaomi");
-        assert_eq!(value["model"], "providerdock/mimo-model");
+        assert_eq!(value["model"], "modelswitcher/mimo-model");
         MimoCodeAgent.restore().unwrap();
         let restored = crate::agents::config_io::read_jsonc_strict(&path).unwrap();
-        assert!(restored["provider"].get("providerdock").is_none());
+        assert!(restored["provider"].get("modelswitcher").is_none());
         assert_eq!(restored["provider"]["xiaomi"]["name"], "Xiaomi");
         assert!(restored.get("model").is_none());
     }

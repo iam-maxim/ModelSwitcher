@@ -10,11 +10,11 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
             .unwrap_or_else(|| std::path::PathBuf::from("reg"));
         let mut cmd = std::process::Command::new(reg_exe);
         if enabled {
-            cmd.args(["add", key, "/v", "ProviderDock", "/t", "REG_SZ", "/d"])
+            cmd.args(["add", key, "/v", "ModelSwitcher", "/t", "REG_SZ", "/d"])
                 .arg(format!("\"{}\"", exe.display()))
                 .arg("/f");
         } else {
-            cmd.args(["delete", key, "/v", "ProviderDock", "/f"]);
+            cmd.args(["delete", key, "/v", "ModelSwitcher", "/f"]);
         }
         #[cfg(windows)]
         {
@@ -60,7 +60,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     {
         let config_dir = dirs::config_dir()
             .ok_or_else(|| "无法定位用户配置目录（XDG_CONFIG_HOME / HOME 未设置）".to_string())?;
-        let path = config_dir.join("autostart/providerdock.desktop");
+        let path = config_dir.join("autostart/modelswitcher.desktop");
         if !enabled {
             let _ = std::fs::remove_file(&path);
             return Ok(());
@@ -72,7 +72,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
         }
         let escaped_exe = escape_desktop_exec_arg(&exe_str);
         let desktop = format!(
-            "[Desktop Entry]\nType=Application\nName=ProviderDock\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=ModelSwitcher\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
             escaped_exe
         );
         if let Some(parent) = path.parent() {
@@ -110,7 +110,7 @@ fn unregister_legacy_launch_agent() {
     let Some(home) = dirs::home_dir() else {
         return;
     };
-    let path = home.join("Library/LaunchAgents/com.agent.provider.dock.plist");
+    let path = home.join("Library/LaunchAgents/com.agent.model.switcher.plist");
     if path.exists() {
         let _ = std::process::Command::new("/bin/launchctl")
             .args(["unload", "-w", &path.to_string_lossy()])

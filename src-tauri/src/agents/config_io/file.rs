@@ -46,7 +46,7 @@ pub fn ensure_backup_in(backup_root: &Path, agent_id: &str, real: &Path) -> Resu
     match fs::symlink_metadata(real) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // Record that the file did not exist prior to first write so later
-            // refreshes never copy ProviderDock's generated config into `.orig`.
+            // refreshes never copy ModelSwitcher's generated config into `.orig`.
             crate::util::write_atomic_private(&absent, b"")
                 .map_err(|e| format!("写入备份标记失败 {}: {}", absent.display(), e))?;
             return Ok(());
@@ -169,7 +169,7 @@ pub fn restore_backup(agent_id: &str, path_template: &str) -> Result<(), String>
         return Ok(());
     }
     if absent.exists() {
-        // The file did not exist before ProviderDock generated it: delete it so
+        // The file did not exist before ModelSwitcher generated it: delete it so
         // disabling the agent leaves no generated (or secret-bearing) config behind.
         match fs::remove_file(&real) {
             Ok(()) => {}

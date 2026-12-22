@@ -184,7 +184,7 @@ pub fn save_subscription(
     };
 
     if let Err(e) = db_guard.save_subscription(&saved_sub) {
-        crate::logger::warn("providerdock.db", &format!("保存订阅失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存订阅失败: {}", e));
         // Persist failed: reload router state from disk so UI never shows unsaved edits.
         drop(db_guard);
         app.reload_from_db();
@@ -271,7 +271,7 @@ pub fn move_subscription(app: &AppState, from: usize, to: usize) -> Result<Strin
         return Ok(String::new());
     };
     if let Err(e) = db.save_subscription_order(&ordered_ids) {
-        crate::logger::warn("providerdock.db", &format!("保存订阅排序失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存订阅排序失败: {}", e));
         let _ = app.with_routing_mut(|subs, _| *subs = previous);
         return Err(format!("保存订阅排序失败: {}", e));
     }
@@ -306,7 +306,7 @@ pub fn toggle_subscription_floating(app: &AppState, sub_id: &str) -> String {
         }
     };
     if let Err(e) = db.save_subscription(&updated) {
-        crate::logger::warn("providerdock.db", &format!("保存悬浮窗设置失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("保存小组件显示设置失败: {}", e));
         restore(app);
         drop(db);
         return format!("⚠ 保存失败: {}", e);
@@ -315,9 +315,9 @@ pub fn toggle_subscription_floating(app: &AppState, sub_id: &str) -> String {
     app.emit_subscriptions_updated();
     app.notify_sync_dirty();
     if updated.show_in_floating {
-        format!("✓ 已将「{}」显示在悬浮窗", updated.name)
+        format!("✓ 已在小组件显示「{}」", updated.name)
     } else {
-        format!("✓ 已将「{}」从悬浮窗隐藏", updated.name)
+        format!("✓ 已在小组件隐藏「{}」", updated.name)
     }
 }
 
@@ -334,6 +334,8 @@ pub fn delete_subscription(app: &AppState, sub_id: &str) -> String {
             for plan in plans.iter_mut() {
                 let before = plan.bindings.len();
                 plan.bindings.retain(|b| b.sub_id != sub_id);
+                plan.thinking_level_mappings
+                    .retain(|key, _| key.split_once("::").is_some_and(|(sid, _)| sid != sub_id));
                 let mut dirty = plan.bindings.len() != before;
                 if plan.default_binding.sub_id == sub_id {
                     plan.default_binding = plan.bindings.first().cloned().unwrap_or_default();
@@ -351,12 +353,12 @@ pub fn delete_subscription(app: &AppState, sub_id: &str) -> String {
     };
     let mut persist_err: Option<String> = None;
     if let Err(e) = db.delete_subscription(sub_id) {
-        crate::logger::warn("providerdock.db", &format!("删除订阅失败: {}", e));
+        crate::logger::warn("modelswitcher.db", &format!("删除订阅失败: {}", e));
         persist_err = Some(format!("删除订阅失败: {}", e));
     } else {
         for plan in &changed_plans {
             if let Err(e) = db.save_agent_plan(plan) {
-                crate::logger::warn("providerdock.db", &format!("保存 Agent 绑定失败: {}", e));
+                crate::logger::warn("modelswitcher.db", &format!("保存 Agent 绑定失败: {}", e));
                 persist_err = Some(format!("保存 Agent 绑定失败: {}", e));
                 break;
             }
@@ -653,10 +655,12 @@ pub fn toggle_model_modality(
 }
 
 pub fn toggle_model_reasoning(app: &AppState, sub_id: &str, model_id: &str, level: &str) -> String {
+    let removed_level = std::cell::Cell::new(false);
     let hit = match edit_and_save_sub(app, sub_id, true, |sub| {
         if let Some(m) = sub.models.iter_mut().find(|m| m.id == model_id) {
             if let Some(pos) = m.reasoning_levels.iter().position(|x| x == level) {
                 m.reasoning_levels.remove(pos);
+                removed_level.set(true);
             } else {
                 m.reasoning_levels.push(level.to_string());
             }
@@ -672,6 +676,10 @@ pub fn toggle_model_reasoning(app: &AppState, sub_id: &str, model_id: &str, leve
         Err(e) => return format!("⚠ {}", e),
     };
     if hit {
+        if removed_level.get() {
+            // 该档位已从模型移除：级联清理所有 Agent 中指向它的映射条目。
+            super::agents_ops::prune_thinking_mappings_for_level(app, sub_id, model_id, level);
+        }
         super::common::with_refreshed_agents(app, format!("✓ 已更新 {} 思考强度", model_id))
     } else {
         String::new()
@@ -688,31 +696,33 @@ pub fn add_models_to_sub(app: &AppState, sub_id: &str, model_ids: &[String]) -> 
         .unwrap_or_default();
     let res = edit_and_save_sub(app, sub_id, true, |sub| {
         let mut added = 0;
+        let mut matched = 0;
         for mid in model_ids {
             if sub.models.iter().any(|m| m.id == *mid) {
                 continue;
             }
-            let spec = cached_specs
+            let mut spec = cached_specs
                 .iter()
                 .find(|m| m.id == *mid)
                 .cloned()
-                .or_else(|| {
-                    app.models_dev
-                        .lookup_for_provider(&sub.provider_id, mid)
-                        .map(|(_, mut sp)| {
-                            sp.id = mid.clone();
-                            sp
-                        })
-                })
                 .unwrap_or_else(|| crate::model::ModelSpec::new(mid, 200, 16, &["text"], &[]));
+            // 新模型统一从 models.dev 重新匹配上下文与价格；未命中时保留上方来源的数据。
+            if app.models_dev.enrich_for_provider(&sub.provider_id, &mut spec).is_some() {
+                matched += 1;
+            }
             sub.models.push(spec);
             added += 1;
         }
-        (sub.name.clone(), added)
+        (sub.name.clone(), added, matched)
     });
     match res {
-        Ok(Some((sub_name, added))) if added > 0 => {
-            format!("✓ 已向 {} 添加 {} 个模型", sub_name, added)
+        Ok(Some((sub_name, added, matched))) if added > 0 => {
+            let matched_note = if matched > 0 {
+                format!("，已从 models.dev 匹配 {} 个上下文与价格", matched)
+            } else {
+                String::new()
+            };
+            format!("✓ 已向 {} 添加 {} 个模型{}", sub_name, added, matched_note)
         }
         Ok(_) => String::new(),
         Err(e) => format!("⚠ {}", e),
@@ -765,6 +775,15 @@ pub fn remove_models_from_sub(app: &AppState, sub_id: &str, model_ids: &[String]
                     }
                     !hit
                 });
+                plan.thinking_level_mappings.retain(|key, _| {
+                    let hit = key.split_once("::").is_some_and(|(sid, mid)| {
+                        sid == sub_id && model_ids.contains(&mid.to_string())
+                    });
+                    if hit {
+                        changed = true;
+                    }
+                    !hit
+                });
                 if plan.default_binding.sub_id == sub_id
                     && model_ids.contains(&plan.default_binding.model_id)
                 {
@@ -782,7 +801,7 @@ pub fn remove_models_from_sub(app: &AppState, sub_id: &str, model_ids: &[String]
         for plan in &changed_plans {
             if let Err(e) = db.save_agent_plan(plan) {
                 let msg = format!("保存 Agent 绑定失败: {}", e);
-                crate::logger::warn("providerdock.db", &msg);
+                crate::logger::warn("modelswitcher.db", &msg);
                 persist_errs.push(msg);
             }
         }

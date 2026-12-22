@@ -22,7 +22,8 @@ impl Db {
                 bindings_json TEXT, default_sub_id TEXT, default_model_id TEXT,
                 env_json TEXT NOT NULL DEFAULT '{}',
                 lock_auxiliary_model INTEGER NOT NULL DEFAULT 0,
-                thinking_fallback_direction TEXT NOT NULL DEFAULT 'up'
+                thinking_level_mappings_json TEXT NOT NULL DEFAULT '{}',
+                thinking_auto_map INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE IF NOT EXISTS mcp_servers (
                 id TEXT PRIMARY KEY, name TEXT, transport TEXT, desc TEXT, targets_json TEXT,
@@ -63,7 +64,8 @@ impl Db {
             ("skills", "update_available", "INTEGER NOT NULL DEFAULT 0"),
             ("agent_plans", "env_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("agent_plans", "lock_auxiliary_model", "INTEGER NOT NULL DEFAULT 0"),
-            ("agent_plans", "thinking_fallback_direction", "TEXT NOT NULL DEFAULT 'up'"),
+            ("agent_plans", "thinking_level_mappings_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("agent_plans", "thinking_auto_map", "INTEGER NOT NULL DEFAULT 1"),
         ];
         for (table, column, col_def) in migrations {
             ensure_column(c, table, column, col_def)?;

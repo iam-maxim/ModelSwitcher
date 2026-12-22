@@ -1,12 +1,14 @@
 //! Harness thinking-tier definitions and incoming request detection helpers.
 
 use crate::model::WireProtocol;
+use crate::model::{ordered_bindings_default_first, AgentConfigPlan, SubscriptionAccount};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
-/// Harness 向用户暴露的思考档位（用于自动映射预览表列）。
+/// Harness 向用户暴露的思考档位（右侧桑基图列）。
 ///
 /// `id` 是 harness 私有命名空间（如 `off`、`low`、`xhigh`），
-/// 在网关运行时按自动映射规则落到模型实际声明的 `ModelSpec.reasoningLevels`。
+/// 与 `ModelSpec.reasoningLevels` 的规范七档不要求一一对应，由用户映射显式指定落点。
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessThinkingTier {
@@ -19,15 +21,56 @@ pub struct HarnessThinkingTier {
     pub tone: String,
 }
 
-/// Harness 的思考参数转发模式；网关运行时按此分派自动映射改写策略。
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AgentBinding, ModelSpec};
+
+    #[test]
+    fn auto_map_defaults_on_and_selects_nearest_levels() {
+        let mut plan: AgentConfigPlan = serde_json::from_str(r#"{"agentId":"omp"}"#).unwrap();
+        assert!(plan.thinking_auto_map);
+        plan.bindings.push(AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        });
+        let mut sub = SubscriptionAccount::default();
+        sub.id = "sub".into();
+        sub.models.push(ModelSpec::new("model", 1000, 100, &["text"], &["none", "high"]));
+        let tiers = canonical_thinking_tiers();
+        let mappings = automatic_thinking_mappings(&plan, std::slice::from_ref(&sub), &tiers);
+        assert_eq!(mappings["sub::model"]["off"], "none");
+        assert_eq!(mappings["sub::model"]["high"], "high");
+        assert_eq!(mappings["sub::model"]["max"], "high");
+    }
+
+    #[test]
+    fn every_harness_exposes_and_rewrites_thinking_by_default() {
+        for agent in crate::agents::registry().all() {
+            assert!(
+                !agent.thinking_tiers().is_empty(),
+                "{} 缺少思考档位清单",
+                agent.id()
+            );
+            assert_ne!(
+                agent.thinking_forward_mode(),
+                ThinkingForwardMode::PassthroughIdentity,
+                "{} 未启用思考参数改写",
+                agent.id()
+            );
+        }
+    }
+}
+
+/// Harness 的思考参数转发模式；网关运行时按此分派映射改写策略。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ThinkingForwardMode {
-    /// schema 与 PD 七档同构：缺失档位按方向自动映射后改写，命中则透传（opencode/omp/codex/kimi/dsh）。
+    /// schema 与 PD 七档同构：按映射改写后原样透传（opencode/omp/codex/kimi/dsh）。
     CanonicalPassthrough,
-    /// 档位清单是 harness 私有的，但线协议字段与标准同名：缺失档位自动映射后写同名字段。
+    /// 档位清单是 harness 私有的，但线协议字段与标准同名：按映射改写后写同名字段。
     PrivateSchema,
-    /// 别名继承架构：配置层无法逐档声明（behavesAs），仅在网关运行时按方向自动映射改写
+    /// 别名继承架构：配置层无法逐档声明（behavesAs），仅在网关运行时按映射改写
     /// （claude-desktop / claude）。
     AliasInherited,
     /// harness 配置无思考字段：任何情况下不干预请求。
@@ -99,6 +142,61 @@ pub fn canonical_thinking_tiers() -> Vec<HarnessThinkingTier> {
             tone: "max".into(),
         },
     ]
+}
+
+fn reasoning_weight(level: &str) -> f64 {
+    match level {
+        "none" => 0.0,
+        "minimal" => 0.15,
+        "low" => 0.3,
+        "medium" => 0.55,
+        "high" => 0.8,
+        "xhigh" => 0.92,
+        "max" => 1.0,
+        _ => return f64::NAN,
+    }
+}
+
+/// 按与前端智能推荐相同的权重距离规则自动生成思考档位映射。
+pub fn automatic_thinking_mappings(
+    plan: &AgentConfigPlan,
+    subs: &[SubscriptionAccount],
+    tiers: &[HarnessThinkingTier],
+) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut mappings = BTreeMap::new();
+    for binding in ordered_bindings_default_first(plan) {
+        let Some(levels) = subs
+            .iter()
+            .find(|sub| sub.id == binding.sub_id)
+            .and_then(|sub| sub.models.iter().find(|model| model.id == binding.model_id))
+            .map(|model| model.reasoning_levels.clone())
+        else {
+            continue;
+        };
+        let mut tier_map = BTreeMap::new();
+        for tier in tiers {
+            let mut best: Option<(&String, f64, f64)> = None;
+            for level in &levels {
+                let weight = reasoning_weight(level);
+                if !weight.is_finite() {
+                    continue;
+                }
+                let distance = (weight - tier.target_weight).abs();
+                if best.as_ref().is_none_or(|(_, best_weight, best_distance)| {
+                    distance < *best_distance || (distance == *best_distance && weight < *best_weight)
+                }) {
+                    best = Some((level, weight, distance));
+                }
+            }
+            if let Some((level, _, _)) = best {
+                tier_map.insert(tier.id.clone(), level.clone());
+            }
+        }
+        if !tier_map.is_empty() {
+            mappings.insert(format!("{}::{}", binding.sub_id, binding.model_id), tier_map);
+        }
+    }
+    mappings
 }
 
 /// Claude Code / Desktop 的 Effort 界面名称（英文标题式）。
@@ -233,4 +331,3 @@ pub fn default_read_incoming_thinking(req: &Value, protocol: WireProtocol) -> In
         }
     }
 }
-

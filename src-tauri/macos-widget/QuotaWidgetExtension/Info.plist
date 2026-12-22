@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>ProviderDock</string>
+	<string>ModelSwitcher</string>
 	<key>LSHasLocalizedDisplayName</key>
 	<true/>
 	<key>CFBundleExecutable</key>

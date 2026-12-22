@@ -1,6 +1,6 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, command_exists, config_dir_exists,
+    anthropic_endpoint_for_sub, application_exists, command_exists,
     endpoint_for_sub, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
@@ -157,7 +157,7 @@ fn model_spec_to_pi(
 
 fn managed_provider_keys_for(ctx: &PlanCtx<'_>) -> Vec<String> {
     if ctx.plan.route_mode == "proxy" {
-        vec!["providerdock".to_string()]
+        vec!["modelswitcher".to_string()]
     } else {
         let mut seen = HashSet::new();
         ctx.ordered()
@@ -224,9 +224,9 @@ fn build_models_json_with_managed(
                 effective_proto,
             ));
         }
-        current_managed.insert("providerdock".into());
+        current_managed.insert("modelswitcher".into());
         providers.insert(
-            "providerdock".into(),
+            "modelswitcher".into(),
             json!({
                 "baseUrl": format!("http://127.0.0.1:{}/route/pi/v1", plan.gateway_port),
                 "api": "openai-completions",
@@ -235,7 +235,7 @@ fn build_models_json_with_managed(
             }),
         );
     } else {
-        providers.remove("providerdock");
+        providers.remove("modelswitcher");
         let mut order: Vec<String> = Vec::new();
         let mut grouped: HashMap<String, Vec<AgentBinding>> = HashMap::new();
         for b in &ordered {
@@ -315,7 +315,7 @@ fn resolve_default_pair(ctx: &PlanCtx<'_>) -> Option<(String, String)> {
             .get(&(binding.sub_id.clone(), binding.model_id.clone()))
             .map(|v| v.exposed_id.clone())
             .unwrap_or_else(|| binding.model_id.clone());
-        ("providerdock".to_string(), exposed)
+        ("modelswitcher".to_string(), exposed)
     } else {
         (binding.sub_id.clone(), binding.model_id.clone())
     };
@@ -386,7 +386,7 @@ fn non_empty_json_str(val: Option<&Value>) -> bool {
 
 fn is_managed_provider_with(val: Option<&Value>, managed_keys: &[String]) -> bool {
     val.and_then(|v| v.as_str())
-        .map(|s| s == "providerdock" || managed_keys.iter().any(|k| k == s))
+        .map(|s| s == "modelswitcher" || managed_keys.iter().any(|k| k == s))
         .unwrap_or(false)
 }
 
@@ -479,8 +479,8 @@ fn restore_pi_files_at(
     backup_root: &Path,
 ) -> Result<(), String> {
     let mut managed_keys = read_managed_provider_keys_in(backup_root, BACKUP_KEY_MODELS);
-    if !managed_keys.iter().any(|k| k == "providerdock") {
-        managed_keys.push("providerdock".to_string());
+    if !managed_keys.iter().any(|k| k == "modelswitcher") {
+        managed_keys.push("modelswitcher".to_string());
     }
 
     let desktop_settings = desktop_dir.join("settings.json");
@@ -620,10 +620,7 @@ impl Agent for PiAgent {
 
     fn is_installed(&self) -> bool {
         command_exists("pi")
-            || application_exists(&["Pi Desktop", "pi-desktop"])
-            || pi_agent_dir().is_dir()
-            || config_dir_exists("~/.pi")
-            || pi_desktop_dir().is_dir()
+            || application_exists(&["Pi Agent", "Pi Desktop", "pi-desktop"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
