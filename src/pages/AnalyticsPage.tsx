@@ -171,6 +171,13 @@ export default function AnalyticsPage() {
     data: null,
     key: "",
   });
+  const [agentScopeState, setAgentScopeState] = useState<{
+    data: Analytics | null;
+    key: string;
+  }>({
+    data: null,
+    key: "",
+  });
   const data = chartState.data;
   const [errorDetail, setErrorDetail] = useState<{
     id: number;
@@ -246,6 +253,22 @@ export default function AnalyticsPage() {
     };
   }, [agentFilter, metricIdx, range, syncSeq, usageLogs.length, usageLogs[0]?.id, toast]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const key = `${range}-${metricIdx}`;
+    api
+      .analytics("all", metricIdx, range)
+      .then((res) => {
+        if (!cancelled) setAgentScopeState({ data: res, key });
+      })
+      .catch((e) => {
+        if (!cancelled) toast(`⚠ 加载 Harness 列表失败: ${String(e)}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [metricIdx, range, syncSeq, usageLogs.length, usageLogs[0]?.id, toast]);
+
   const [page, setPage] = useState(1);
   const [logItems, setLogItems] = useState<UsageLog[]>([]);
   const [logTotal, setLogTotal] = useState(0);
@@ -289,8 +312,8 @@ export default function AnalyticsPage() {
 
   const agentOptions = useMemo(() => {
     const opts = new Map<string, { label: string; glyph?: string }>();
-    const currentKey = `${range}-${metricIdx}-${agentFilter}`;
-    const activeAgents = chartState.key === currentKey ? data?.byAgent ?? [] : [];
+    const currentKey = `${range}-${metricIdx}`;
+    const activeAgents = agentScopeState.key === currentKey ? agentScopeState.data?.byAgent ?? [] : [];
     const activeNames = new Set(activeAgents.map((entry) => entry.name.toLowerCase()));
     for (const a of agents) {
       if (activeNames.has(a.id.toLowerCase()) || activeNames.has(a.name.toLowerCase())) {
@@ -327,18 +350,18 @@ export default function AnalyticsPage() {
         ),
       })),
     ];
-  }, [agents, agentIndex, iconColor, data, chartState.key, range, metricIdx, agentFilter]);
+  }, [agents, agentIndex, iconColor, agentScopeState, range, metricIdx]);
 
   useEffect(() => {
-    const currentKey = `${range}-${metricIdx}-${agentFilter}`;
-    if (agentFilter === "all" || chartState.key !== currentKey || !data) return;
-    const hasData = data.byAgent.some(
+    const currentKey = `${range}-${metricIdx}`;
+    if (agentFilter === "all" || agentScopeState.key !== currentKey || !agentScopeState.data) return;
+    const hasData = agentScopeState.data.byAgent.some(
       (entry) =>
         entry.name.toLowerCase() === agentFilter.toLowerCase() ||
         agentIndex.get(entry.name.toLowerCase())?.id === agentFilter,
     );
     if (!hasData) setAgentFilter("all");
-  }, [agentFilter, range, metricIdx, chartState.key, data, agentIndex]);
+  }, [agentFilter, range, metricIdx, agentScopeState, agentIndex]);
 
   const clearLogs = () => {
     const count = Math.max(logTotal, usageLogs.length);
