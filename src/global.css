@@ -230,6 +230,88 @@ html[data-ui-motion="off"] .ui-update-dot {
 }
 
 /* ---------- Agents workspace ---------- */
+.agents-sidebar-group {
+  margin: 2px;
+}
+
+.agents-sidebar-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ui-motion-fast) ease;
+}
+
+.agents-sidebar-group__toggle:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.agents-sidebar-group[data-dark="true"] .agents-sidebar-group__toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.agents-sidebar-group__toggle:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.5);
+  outline-offset: -1px;
+}
+
+.agents-sidebar-group__icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  font-size: 15px;
+}
+
+.agents-sidebar-group__folder,
+.agents-sidebar-group__chevron {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity var(--ui-motion-fast) ease;
+}
+
+.agents-sidebar-group__folder {
+  opacity: 1;
+}
+
+.agents-sidebar-group__chevron {
+  opacity: 0;
+  font-size: 10px;
+  transform: rotate(-90deg);
+  transition:
+    opacity var(--ui-motion-fast) ease,
+    transform var(--ui-motion-fast) var(--ui-motion-ease);
+}
+
+.agents-sidebar-group__chevron[data-expanded="true"] {
+  transform: rotate(0);
+}
+
+.agents-sidebar-group__toggle:hover .agents-sidebar-group__folder,
+.agents-sidebar-group__toggle:focus-visible .agents-sidebar-group__folder {
+  opacity: 0;
+}
+
+.agents-sidebar-group__toggle:hover .agents-sidebar-group__chevron,
+.agents-sidebar-group__toggle:focus-visible .agents-sidebar-group__chevron {
+  opacity: 1;
+}
+
 .agents-workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.38fr) minmax(300px, 1fr);

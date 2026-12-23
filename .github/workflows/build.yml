@@ -3,13 +3,71 @@ name: Build
 on:
   push:
     tags:
-      - "*"
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
-  contents: write
+  contents: read
+
+jobs:
+  validate-version:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate tag matches project version
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"Invalid version tag: {tag}; expected vMAJOR.MINOR.PATCH")
+
+          version = tag[1:]
+          with open("package.json", encoding="utf-8") as file:
+              package_version = json.load(file)["version"]
+          with open("src-tauri/tauri.conf.json", encoding="utf-8") as file:
+              tauri_version = json.load(file)["version"]
+          with open("src-tauri/Cargo.toml", "rb") as file:
+              cargo_version = tomllib.load(file)["package"]["version"]
+          with open("src-tauri/Cargo.lock", "rb") as file:
+              cargo_lock = tomllib.load(file)
+          lock_version = next(
+              package["version"]
+              for package in cargo_lock["package"]
+              if package["name"] == "modelswitcher"
+          )
+
+          versions = {
+              "package.json": package_version,
+              "src-tauri/tauri.conf.json": tauri_version,
+              "src-tauri/Cargo.toml": cargo_version,
+              "src-tauri/Cargo.lock": lock_version,
+          }
+          mismatches = {
+              source: value
+              for source, value in versions.items()
+              if value != version
+          }
+          if mismatches:
+              details = ", ".join(
+                  f"{source}={value}" for source, value in mismatches.items()
+              )
+              raise SystemExit(
+                  f"Tag {tag} does not match project version {version}: {details}"
+              )
+
+          print(f"Validated {tag} against project version {version}")
+          PY
 
 jobs:
   build:
+    needs: validate-version
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +147,7 @@ jobs:
         with:
           name: ModelSwitcher-macos-arm64
           path: ModelSwitcher-macos-arm64.dmg
+          if-no-files-found: error
 
       - name: Upload Windows artifacts
         if: startsWith(matrix.platform, 'windows-')
@@ -98,11 +157,14 @@ jobs:
           path: |
             ModelSwitcher-${{ matrix.platform }}-portable.zip
             src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+          if-no-files-found: error
 
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository

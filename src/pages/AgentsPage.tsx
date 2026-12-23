@@ -15,9 +15,9 @@ import {
   Typography,
   theme as antdTheme,
 } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, DownOutlined, EyeOutlined, FileTextOutlined, UndoOutlined } from "@ant-design/icons";
+import { DownOutlined, EyeOutlined, FileTextOutlined, FolderOpenOutlined, FolderOutlined, UndoOutlined } from "@ant-design/icons";
 import { useSelection, useSnapshot } from "../store";
-import { BrandAvatar, CollapsibleSidebar, Pill, SurfaceCard } from "../components/ui";
+import { BrandAvatar, Collapsible, CollapsibleSidebar, Pill, SurfaceCard } from "../components/ui";
 import { SIDEBAR_DARK_BG, isDarkMode } from "../theme";
 import { api, type BindingKey, type CurrentConfigView } from "../api";
 import { AgentThinkingSection } from "../components/agents/AgentThinkingSection";
@@ -25,38 +25,38 @@ import { AgentSidebarList } from "../components/agents/AgentSidebarList";
 import { ModelPickerPanel } from "../components/agents/ModelPickerPanel";
 import { CallOrderPanel } from "../components/agents/CallOrderPanel";
 import { sortAgentsForDisplay } from "../utils/agentOrder";
+import {
+  loadAgentSidebarCollapsedGroups,
+  saveAgentSidebarCollapsedGroups,
+} from "../utils/agentSidebarState";
 
 const { Text, Title } = Typography;
 
-function SidebarGroupDivider({ label, dark, expanded, onToggle }: {
+function SidebarGroupDivider({ label, dark, accent, expanded, onToggle }: {
   label: string;
   dark: boolean;
+  accent: string;
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const FolderIcon = expanded ? FolderOpenOutlined : FolderOutlined;
   return (
-    <div style={{ margin: "12px 10px 8px" }}>
+    <div className="agents-sidebar-group" data-dark={dark}>
       <button
         type="button"
+        className="agents-sidebar-group__toggle"
         aria-expanded={expanded}
+        aria-label={`${expanded ? "折叠" : "展开"}${label}`}
         onClick={onToggle}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          width: "100%",
-          padding: 0,
-          border: 0,
-          background: "transparent",
-          color: "inherit",
-          cursor: "pointer",
-          whiteSpace: "nowrap",
-        }}
       >
-        <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center" }}>
-          {expanded ? <ArrowUpOutlined style={{ fontSize: 11 }} /> : <ArrowDownOutlined style={{ fontSize: 11 }} />}
+        <span className="agents-sidebar-group__icon" aria-hidden="true">
+          <FolderIcon className="agents-sidebar-group__folder" style={{ color: accent }} />
+          <DownOutlined
+            className="agents-sidebar-group__chevron"
+            data-expanded={expanded}
+          />
         </span>
-        <Text strong style={{ fontSize: 13, lineHeight: 1.4, color: dark ? "rgba(255,255,255,0.88)" : "rgba(0,0,0,0.88)" }}>
+        <Text style={{ fontSize: 13, lineHeight: 1.4, color: dark ? "rgba(255,255,255,0.88)" : "rgba(0,0,0,0.88)" }}>
           {label}
         </Text>
       </button>
@@ -76,11 +76,10 @@ export default function AgentsPage({
   const { modal } = AntApp.useApp();
   const { token } = antdTheme.useToken();
   const dark = isDarkMode(settings);
-  const [collapsedGroups, setCollapsedGroups] = useState({
-    enabled: false,
-    disabled: false,
-    uninstalled: true,
-  });
+  const [collapsedGroups, setCollapsedGroups] = useState(loadAgentSidebarCollapsedGroups);
+  useEffect(() => {
+    saveAgentSidebarCollapsedGroups(collapsedGroups);
+  }, [collapsedGroups]);
   const [previewTab, setPreviewTab] = useState<"current" | "generated">("generated");
   const [currentConfig, setCurrentConfig] = useState<CurrentConfigView | null>(null);
   const [generatedPreview, setGeneratedPreview] = useState("");
@@ -220,10 +219,13 @@ export default function AgentsPage({
                   <SidebarGroupDivider
                     label={`已启用 (${enabledAgents.length})`}
                     dark={dark}
+                    accent={token.colorPrimary}
                     expanded={!collapsedGroups.enabled}
                     onToggle={() => setCollapsedGroups((prev) => ({ ...prev, enabled: !prev.enabled }))}
                   />
-                  {!collapsedGroups.enabled && <AgentSidebarList agents={enabledAgents} />}
+                  <Collapsible open={!collapsedGroups.enabled}>
+                    <AgentSidebarList agents={enabledAgents} />
+                  </Collapsible>
                 </>
               )}
               {disabledAgents.length > 0 && (
@@ -231,10 +233,13 @@ export default function AgentsPage({
                   <SidebarGroupDivider
                     label={`未启用 (${disabledAgents.length})`}
                     dark={dark}
+                    accent={token.colorPrimary}
                     expanded={!collapsedGroups.disabled}
                     onToggle={() => setCollapsedGroups((prev) => ({ ...prev, disabled: !prev.disabled }))}
                   />
-                  {!collapsedGroups.disabled && <AgentSidebarList agents={disabledAgents} />}
+                  <Collapsible open={!collapsedGroups.disabled}>
+                    <AgentSidebarList agents={disabledAgents} />
+                  </Collapsible>
                 </>
               )}
               {uninstalledAgents.length > 0 && (
@@ -242,10 +247,13 @@ export default function AgentsPage({
                   <SidebarGroupDivider
                     label={`未安装 (${uninstalledAgents.length})`}
                     dark={dark}
+                    accent={token.colorPrimary}
                     expanded={!collapsedGroups.uninstalled}
                     onToggle={() => setCollapsedGroups((prev) => ({ ...prev, uninstalled: !prev.uninstalled }))}
                   />
-                  {!collapsedGroups.uninstalled && <AgentSidebarList agents={uninstalledAgents} />}
+                  <Collapsible open={!collapsedGroups.uninstalled}>
+                    <AgentSidebarList agents={uninstalledAgents} />
+                  </Collapsible>
                 </>
               )}
             </>
