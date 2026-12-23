@@ -1,7 +1,7 @@
 //! Strict local Agent installation detection (executable commands and app payloads).
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn is_executable_file(path: PathBuf) -> bool {
     if !path.is_file() {
@@ -101,7 +101,7 @@ pub fn command_path(command: &str) -> Option<PathBuf> {
         .find_map(|dir| command_path_in_dir(command, dir))
 }
 
-fn command_path_in_dir(command: &str, dir: &PathBuf) -> Option<PathBuf> {
+fn command_path_in_dir(command: &str, dir: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
         ["exe", "cmd", "bat", "ps1"].iter().find_map(|ext| {
             let path = dir.join(format!("{command}.{ext}"));
@@ -134,13 +134,17 @@ fn application_executable(names: &[&str]) -> Option<PathBuf> {
 
 pub async fn installed_version(agent_id: &str) -> Option<String> {
     if agent_id == "antigravity" {
+        #[cfg(target_os = "macos")]
         let gui_plist =
             application_executable(&["Antigravity"]).and_then(|path| bundle_info_plist(&path));
+        #[cfg(target_os = "macos")]
         let gui = if let Some(plist) = gui_plist {
             plist_version(&plist).await
         } else {
             None
         };
+        #[cfg(not(target_os = "macos"))]
+        let gui = None;
         let cli = if let Some(path) = command_path("agy") {
             command_version(&path).await
         } else {
@@ -189,6 +193,7 @@ pub async fn installed_version(agent_id: &str) -> Option<String> {
     None
 }
 
+#[cfg(target_os = "macos")]
 fn bundle_info_plist(executable: &std::path::Path) -> Option<PathBuf> {
     executable
         .parent()?

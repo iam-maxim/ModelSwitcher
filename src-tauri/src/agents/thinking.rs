@@ -34,8 +34,10 @@ mod tests {
             sub_id: "sub".into(),
             model_id: "model".into(),
         });
-        let mut sub = SubscriptionAccount::default();
-        sub.id = "sub".into();
+        let mut sub = SubscriptionAccount {
+            id: "sub".into(),
+            ..Default::default()
+        };
         sub.models.push(ModelSpec::new("model", 1000, 100, &["text"], &["none", "high"]));
         let tiers = canonical_thinking_tiers();
         let mappings = automatic_thinking_mappings(&plan, std::slice::from_ref(&sub), &tiers);
@@ -153,7 +155,7 @@ fn reasoning_weight(level: &str) -> f64 {
         "high" => 0.8,
         "xhigh" => 0.92,
         "max" => 1.0,
-        _ => return f64::NAN,
+        _ => f64::NAN,
     }
 }
 

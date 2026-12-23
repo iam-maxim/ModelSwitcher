@@ -71,7 +71,7 @@ fn resolve_write_target(real: &Path) -> PathBuf {
 fn write_atomic_inner(
     target: &Path,
     bytes: &[u8],
-    private_file: bool,
+    _private_file: bool,
     private_parent: bool,
 ) -> std::io::Result<()> {
     let resolved = resolve_write_target(target);
@@ -97,7 +97,7 @@ fn write_atomic_inner(
 
     #[cfg(unix)]
     let desired_mode = {
-        if private_file {
+        if _private_file {
             0o600
         } else {
             // Preserve an existing destination's permission bits so overwriting a
