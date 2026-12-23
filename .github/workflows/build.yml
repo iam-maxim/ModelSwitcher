@@ -65,7 +65,6 @@ jobs:
           print(f"Validated {tag} against project version {version}")
           PY
 
-jobs:
   build:
     needs: validate-version
     strategy:
