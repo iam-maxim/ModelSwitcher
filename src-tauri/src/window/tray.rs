@@ -29,16 +29,9 @@ pub fn apply_silent_start(app: &tauri::AppHandle, state: &AppState) {
 
 pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::image::Image;
-    use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::TrayIconBuilder;
 
-    let open = MenuItemBuilder::with_id("tray_open", "打开窗口").build(app)?;
-    let quit = MenuItemBuilder::with_id("tray_quit", "退出").build(app)?;
-    let menu = MenuBuilder::new(app)
-        .item(&open)
-        .separator()
-        .item(&quit)
-        .build()?;
+    let menu = build_menu(app)?;
 
     #[cfg(target_os = "macos")]
     let builder = {
@@ -86,4 +79,62 @@ pub fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
     builder.build(app)?;
     Ok(())
+}
+
+fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+
+    let open = MenuItemBuilder::with_id("tray_open", "打开窗口").build(app)?;
+    let quit = MenuItemBuilder::with_id("tray_quit", "退出").build(app)?;
+    let mut builder = MenuBuilder::new(app).item(&open);
+
+    #[cfg(target_os = "macos")]
+    {
+        let items = crate::widget_sync::widget_menu_items();
+        let remaining = crate::widget_sync::widget_quota_display_mode() == "remaining";
+        let mut submenu = SubmenuBuilder::new(app, "额度");
+        if items.is_empty() {
+            submenu = submenu.item(
+                &MenuItemBuilder::with_id("tray_widget_empty", "暂无小组件内容").build(app)?,
+            );
+        } else {
+            for (index, item) in items.iter().enumerate() {
+                let name = item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("未命名");
+                submenu = submenu.item(
+                    &MenuItemBuilder::with_id(format!("tray_widget_name_{index}"), name)
+                        .build(app)?,
+                );
+                for (line_index, line) in crate::widget_sync::widget_menu_lines(item, remaining)
+                    .iter()
+                    .enumerate()
+                {
+                    submenu = submenu.item(
+                        &MenuItemBuilder::with_id(
+                            format!("tray_widget_line_{index}_{line_index}"),
+                            line,
+                        )
+                        .build(app)?,
+                    );
+                }
+                if index + 1 < items.len() {
+                    submenu = submenu.separator();
+                }
+            }
+        }
+        builder = builder.item(&submenu.build()?);
+    }
+
+    builder.separator().item(&quit).build()
+}
+
+#[cfg(target_os = "macos")]
+pub fn refresh_widget_menu(app: &tauri::AppHandle) {
+    if let Some(tray) = app.tray_by_id("modelswitcher-tray") {
+        if let Ok(menu) = build_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
 }

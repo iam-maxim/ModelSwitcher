@@ -1,10 +1,15 @@
-use crate::state::AppInner;
 #[cfg(target_os = "macos")]
 use crate::snapshot::subscriptions_model;
+use crate::state::AppInner;
 #[cfg(target_os = "macos")]
 use serde_json::{json, Value};
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::sync::{OnceLock, RwLock};
+
+#[cfg(target_os = "macos")]
+static WIDGET_PAYLOAD: OnceLock<RwLock<Option<Value>>> = OnceLock::new();
 
 pub type WidgetRefreshFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
@@ -37,15 +42,16 @@ pub fn sync_widget_state(app: &AppInner) {
     #[cfg(target_os = "macos")]
     {
         let subs = subscriptions_model(app);
-        let quota_display_mode =
-            crate::settings::get_setting(app, "quotaDisplayMode").unwrap_or_else(|| "used".to_string());
+        let quota_display_mode = crate::settings::get_setting(app, "quotaDisplayMode")
+            .unwrap_or_else(|| "used".to_string());
         let widget_bar_width_style = crate::settings::get_setting(app, "widgetBarWidthStyle")
             .unwrap_or_else(|| "fullWidth".to_string());
         let widget_sub_order: Vec<String> = crate::settings::get_setting(app, "widgetSubOrder")
             .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
             .unwrap_or_default();
-        let widget_sub_selected: Option<Vec<String>> = crate::settings::get_setting(app, "widgetSubSelected")
-            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok());
+        let widget_sub_selected: Option<Vec<String>> =
+            crate::settings::get_setting(app, "widgetSubSelected")
+                .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok());
         let mut items: Vec<Value> = Vec::new();
         for s in subs {
             let show = s
@@ -102,12 +108,45 @@ pub fn sync_widget_state(app: &AppInner) {
             "widgetBarWidthStyle": widget_bar_width_style,
             "items": items,
         });
+        widget_menu_payload_store()
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(payload.clone());
         macos_bridge::sync_json(&payload.to_string());
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn widget_menu_items() -> Vec<Value> {
+    widget_menu_payload_store()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|payload| payload.get("items"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn widget_quota_display_mode() -> String {
+    widget_menu_payload_store()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|payload| payload.get("quotaDisplayMode"))
+        .and_then(Value::as_str)
+        .unwrap_or("used")
+        .to_string()
+}
+
+#[cfg(target_os = "macos")]
+fn widget_menu_payload_store() -> &'static RwLock<Option<Value>> {
+    WIDGET_PAYLOAD.get_or_init(|| RwLock::new(None))
 }
 
 #[cfg(target_os = "macos")]
@@ -152,6 +191,125 @@ extern "C" fn on_widget_refresh_requested() {
         });
     } else {
         REFRESH_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn widget_menu_lines(item: &Value, remaining: bool) -> Vec<String> {
+    let display_percent = |percent: i64| {
+        let value = percent.clamp(0, 100);
+        if remaining { value } else { 100 - value }.to_string()
+    };
+    let mut lines = Vec::new();
+    if let Some(windows) = item
+        .get("windows")
+        .and_then(Value::as_array)
+        .filter(|windows| !windows.is_empty())
+    {
+        for window in windows {
+            let label = window
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let percent = window
+                .get("remainingPercent")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1);
+            let percent_text = if percent >= 0 {
+                format!("{}%", display_percent(percent))
+            } else {
+                "--".to_string()
+            };
+            let reset = window
+                .get("resetText")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let detail = if reset.is_empty() {
+                percent_text
+            } else {
+                format!("{percent_text} · {reset}")
+            };
+            lines.push(if label.is_empty() {
+                detail
+            } else {
+                format!("{label} · {detail}")
+            });
+        }
+    } else if let Some(metrics) = item
+        .get("cardMetrics")
+        .and_then(Value::as_array)
+        .filter(|metrics| !metrics.is_empty())
+    {
+        for metric in metrics {
+            let label = metric
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let percent = metric
+                .get("remainingPercent")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1);
+            let value =
+                if metric.get("kind").and_then(Value::as_str) == Some("percent") && percent >= 0 {
+                    format!("{}%", display_percent(percent))
+                } else {
+                    metric
+                        .get("value")
+                        .and_then(Value::as_str)
+                        .unwrap_or("--")
+                        .to_string()
+                };
+            lines.push(if label.is_empty() {
+                value
+            } else {
+                format!("{label} · {value}")
+            });
+        }
+    } else {
+        let balance = item
+            .get("balanceText")
+            .and_then(Value::as_str)
+            .unwrap_or("待查询");
+        lines.push(if balance.is_empty() {
+            "待查询".to_string()
+        } else {
+            balance.to_string()
+        });
+    }
+    lines
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widget_menu_formats_window_and_card_values() {
+        let item = json!({
+            "name": "StepFun",
+            "balanceText": "$12.34",
+            "windows": [{
+                "label": "5h",
+                "remainingPercent": 80,
+                "resetText": "3h 后重置"
+            }],
+            "cardMetrics": []
+        });
+        let lines = widget_menu_lines(&item, false);
+        assert_eq!(lines, vec!["5h · 20% · 3h 后重置"]);
+        assert_eq!(widget_menu_lines(&item, true), vec!["5h · 80% · 3h 后重置"]);
+
+        let balance =
+            json!({"name": "Balance", "balanceText": "$12.34", "windows": [], "cardMetrics": []});
+        assert_eq!(widget_menu_lines(&balance, false), vec!["$12.34"]);
+
+        let metric = json!({
+            "name": "Metric",
+            "balanceText": "",
+            "windows": [],
+            "cardMetrics": [{"label": "Requests", "value": "42", "kind": "number", "remainingPercent": -1}]
+        });
+        assert_eq!(widget_menu_lines(&metric, false), vec!["Requests · 42"]);
     }
 }
 

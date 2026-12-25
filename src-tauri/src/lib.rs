@@ -139,7 +139,13 @@ pub fn run() {
 
             window::setup_tray(app.handle())?;
             state.set_app_handle(app.handle().clone());
-            state.set_on_subscriptions_updated(widget_sync::sync_widget_state);
+            state.set_on_subscriptions_updated(|state| {
+                widget_sync::sync_widget_state(state);
+                #[cfg(target_os = "macos")]
+                if let Some(app) = state.app_handle.get() {
+                    window::refresh_widget_menu(app);
+                }
+            });
             // 本地 Skill 扫描不访问网络；启动时同步执行，确保首个快照就包含
             // 各 Harness 目录与 ~/.agents/skills 中的用户级 Skill。
             let scan_result = ops::skills_ops::scan_skills(&state);
@@ -171,6 +177,8 @@ pub fn run() {
                 })
             });
             widget_sync::sync_widget_state(&state);
+            #[cfg(target_os = "macos")]
+            window::refresh_widget_menu(app.handle());
 
             // Ensure per-install local gateway auth token exists; if newly generated
             // on upgrade, refresh enabled agent configs so they pick up the new token.

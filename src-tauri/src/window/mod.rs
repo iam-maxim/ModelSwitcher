@@ -13,4 +13,4 @@ pub use misc::{open_backup_directory, open_log_directory};
 pub use misc::set_dock_icon_visible;
 pub use tray::{apply_silent_start, setup_tray};
 #[cfg(target_os = "macos")]
-pub use tray::show_main_window;
+pub use tray::{refresh_widget_menu, show_main_window};
