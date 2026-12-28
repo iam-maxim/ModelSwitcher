@@ -110,15 +110,46 @@ jobs:
   # GitHub can cancel macOS jobs after 15 minutes waiting for a runner.
   build-macos-fallback:
     needs: build-macos
-    if: ${{ always() && needs.build-macos.result != 'success' }}
+    if: ${{ !cancelled() && needs.build-macos.result != 'success' }}
     uses: ./.github/workflows/build-macos.yml
     with:
       runner: macos-15
 
+  verify-release-assets:
+    name: Verify all platform artifacts
+    needs: [build, build-macos, build-macos-fallback]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-Linux
+          path: artifacts/Linux
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-Windows
+          path: artifacts/Windows
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-macOS
+          path: artifacts/macOS
+
+      - name: Verify Linux, Windows, and macOS artifacts exist
+        shell: bash
+        run: |
+          test -n "$(find artifacts/Linux -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -print -quit)"
+          test -n "$(find artifacts/Windows -type f \( -name '*.msi' -o -name '*.exe' \) -print -quit)"
+          test -n "$(find artifacts/macOS -type f -name '*.dmg' -print -quit)"
+          find artifacts -maxdepth 3 -type f -print
+
   release:
     name: Publish GitHub Release
-    needs: [build, build-macos, build-macos-fallback]
-    if: ${{ always() && needs.build.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success') }}
+    needs: verify-release-assets
     runs-on: ubuntu-latest
     permissions:
       contents: write
