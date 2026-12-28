@@ -537,6 +537,15 @@ fn default_thinking_auto_map() -> bool {
     true
 }
 
+/// 已永久下架的内置 Harness ID。它们的 plan 行仍保留在本地库中（便于同机降级），
+/// 但不进入运行时、不被云端快照重新导入。不要用「当前未注册」判定退役：
+/// 那会在降级或跨版本云同步时误伤仍在使用的数据。
+pub const RETIRED_AGENT_IDS: &[&str] = &["grok-build-gui", "antigravity-cli"];
+
+pub fn is_retired_agent_id(id: &str) -> bool {
+    RETIRED_AGENT_IDS.contains(&id)
+}
+
 pub fn ordered_bindings_default_first(plan: &AgentConfigPlan) -> Vec<AgentBinding> {
     if !plan.bindings.is_empty() {
         return plan.bindings.clone();

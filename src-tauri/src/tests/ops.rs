@@ -722,6 +722,96 @@ fn scan_mcp_populates_and_backfills_remote_headers() {
 }
 
 #[test]
+fn retired_agent_plan_is_hidden_at_runtime_but_kept_on_disk() {
+    let dir = std::env::temp_dir().join(format!("pd-retired-plan-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("data.db");
+    let plan = |agent_id: &str| AgentConfigPlan {
+        agent_id: agent_id.into(),
+        enabled: true,
+        route_mode: "proxy".into(),
+        gateway_port: 18080,
+        bindings: vec![AgentBinding {
+            sub_id: "sub-glm".into(),
+            model_id: "glm-5.4".into(),
+        }],
+        default_binding: AgentBinding::default(),
+        lock_auxiliary_model: false,
+        env: Default::default(),
+        thinking_auto_map: true,
+        thinking_level_mappings: Default::default(),
+    };
+    let app = crate::state::AppInner::new_at_path(&path);
+    {
+        let db = app.db.lock().unwrap();
+        let mut sub = SubscriptionAccount {
+            id: "sub-glm".into(),
+            name: "GLM智谱".into(),
+            ..Default::default()
+        };
+        sub.models
+            .push(ModelSpec::new("glm-5.4", 200, 32, &["text"], &[]));
+        db.save_subscription(&sub).unwrap();
+        // 模拟 v0.7.0 之前遗留的库：已下架的 grok-build-gui 仍是 enabled 并绑定了 GLM。
+        db.save_agent_plan(&plan("grok-build-gui")).unwrap();
+        db.save_agent_plan(&plan("opencode")).unwrap();
+        db.save_agent_plan(&plan("codex")).unwrap();
+    }
+    drop(app);
+
+    let reopened = crate::state::AppInner::new_at_path(&path);
+    let used_by = |app: &crate::state::AppState| {
+        crate::snapshot::subscriptions_model(app)
+            .into_iter()
+            .find(|s| s["id"] == "sub-glm")
+            .map(|s| s["usedByAgents"].as_array().cloned().unwrap_or_default())
+            .unwrap_or_default()
+    };
+    // 旧版会显示 3 个；现在孤儿既不进入内存也不被投影计数。
+    let used = used_by(&reopened);
+    assert_eq!(
+        used.len(),
+        2,
+        "usedByAgents should drop the retired agent: {used:?}"
+    );
+    assert!(used.iter().all(|u| u["agentId"] != "grok-build-gui"));
+    assert!(
+        used.iter()
+            .all(|u| u["agentName"].as_str().is_some_and(|n| !n.is_empty())),
+        "agent names must be display names, never raw ids: {used:?}"
+    );
+    assert!(reopened.find_plan("grok-build-gui").is_none());
+    assert!(reopened
+        .plans()
+        .iter()
+        .all(|p| p.agent_id != "grok-build-gui"));
+    assert!(reopened.find_plan("opencode").unwrap().enabled);
+    assert!(reopened.find_plan("codex").unwrap().enabled);
+    assert!(
+        crate::ops::common::refresh_enabled_agent_configs(&reopened).is_empty(),
+        "no '未知 Agent' refresh error may surface"
+    );
+    assert!(crate::snapshot::agents_model(&reopened)
+        .iter()
+        .all(|a| a["id"] != "grok-build-gui"));
+    // 软隔离：磁盘上的行原样保留，便于同机降级。
+    {
+        let db = reopened.db.lock().unwrap();
+        let raw = db
+            .load_agent_plans()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.agent_id == "grok-build-gui")
+            .expect("retired row must stay on disk");
+        assert!(raw.enabled);
+        assert_eq!(raw.bindings.len(), 1);
+    }
+    reopened.reload_from_db();
+    assert!(reopened.find_plan("grok-build-gui").is_none());
+    drop(reopened);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn lock_auxiliary_model_persists_across_restart_and_legacy_rows_default_off() {
     let dir = std::env::temp_dir().join(format!(
         "pd-lock-restart-{}",

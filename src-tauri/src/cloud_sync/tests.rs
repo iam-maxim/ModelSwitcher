@@ -627,6 +627,74 @@ fn thinking_level_mappings_roundtrip_through_cloud_payload() {
 }
 
 #[test]
+fn apply_skips_retired_agent_plans_from_legacy_payload() {
+    let base = std::env::temp_dir().join(format!("pd_sync_retired_{}", uuid::Uuid::new_v4()));
+    let skills = base.join("skills");
+    let plugins = base.join("plugins");
+    fs::create_dir_all(&skills).unwrap();
+    fs::create_dir_all(&plugins).unwrap();
+    let plan = |id: &str| AgentConfigPlan {
+        agent_id: id.into(),
+        enabled: true,
+        route_mode: "proxy".into(),
+        gateway_port: 18080,
+        bindings: vec![AgentBinding {
+            sub_id: "sub-glm".into(),
+            model_id: "glm-5.4".into(),
+        }],
+        default_binding: AgentBinding::default(),
+        lock_auxiliary_model: false,
+        env: BTreeMap::new(),
+        thinking_auto_map: true,
+        thinking_level_mappings: Default::default(),
+    };
+    // 旧版本设备上传的快照里仍带着已下架 harness 的绑定。
+    let legacy_payload = CloudSyncPayload {
+        format_version: 1,
+        device_id: "dev-old".into(),
+        exported_at_ms: 1,
+        subscriptions: vec![],
+        agent_plans: vec![plan("grok-build-gui"), plan("opencode")],
+        mcp_servers: vec![],
+        skills: vec![],
+        settings: BTreeMap::new(),
+        skills_archive_gzip_base64: String::new(),
+        provider_plugins: BTreeMap::new(),
+    };
+
+    let dst = crate::state::AppInner::new_at_path(&base.join("data.db"));
+    crate::cloud_sync::apply::apply_remote_payload_with_dirs(
+        &dst,
+        &legacy_payload,
+        &skills,
+        &plugins,
+        &base.join("rollback"),
+        false,
+    )
+    .unwrap();
+    dst.reload_from_db();
+    let raw_rows: Vec<String> = dst
+        .db
+        .lock()
+        .unwrap()
+        .load_agent_plans()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.agent_id)
+        .collect();
+    assert!(
+        !raw_rows.iter().any(|id| id == "grok-build-gui"),
+        "retired agent must not be re-imported: {raw_rows:?}"
+    );
+    let opencode = dst
+        .find_plan("opencode")
+        .expect("registered agent survives");
+    assert_eq!(opencode.bindings.len(), 1, "live bindings are kept");
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn decrypted_passphrase_errors_when_decryption_yields_empty() {
     let mut cfg = CloudSyncConfig::default();
     assert_eq!(config::decrypted_passphrase(&cfg).unwrap(), None);

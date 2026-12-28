@@ -144,6 +144,11 @@ impl Db {
             )?;
             let mut seen_agents = std::collections::HashSet::new();
             for p in plans {
+                // 已下架的 Harness 不随云端快照复活。下方全表 DELETE 会连带清掉本地残留行，
+                // 这是「用云端覆盖本地」的预期语义；平时启动装载不做物理删除。
+                if crate::model::is_retired_agent_id(&p.agent_id) {
+                    continue;
+                }
                 seen_agents.insert(p.agent_id.clone());
                 let bindings = serde_json::to_string(&p.bindings).unwrap_or_else(|_| "[]".into());
                 let env = serde_json::to_string(&p.env).unwrap_or_else(|_| "{}".into());

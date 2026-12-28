@@ -75,6 +75,34 @@ pub struct AppInner {
 
 pub type AppState = Arc<AppInner>;
 
+/// 把数据库中的 plan 与当前注册表对齐：只装载仍在注册表中的 Agent，并为缺失的注册
+/// Agent 补默认行。未注册的行（已退役或来自其他版本）原样留在库里，不进入运行时。
+fn reconcile_plans(db: &Db, mut plans: Vec<AgentConfigPlan>) -> Vec<AgentConfigPlan> {
+    let registry = crate::agents::registry();
+    plans.retain(|p| registry.get(&p.agent_id).is_some());
+    for ag in registry.all() {
+        let ag_id = ag.id();
+        if plans.iter().any(|p| p.agent_id == ag_id) {
+            continue;
+        }
+        let plan = AgentConfigPlan {
+            agent_id: ag_id.to_string(),
+            enabled: false,
+            route_mode: "proxy".into(),
+            gateway_port: 18080,
+            bindings: vec![],
+            default_binding: AgentBinding::default(),
+            lock_auxiliary_model: false,
+            env: Default::default(),
+            thinking_auto_map: true,
+            thinking_level_mappings: Default::default(),
+        };
+        let _ = db.save_agent_plan(&plan);
+        plans.push(plan);
+    }
+    plans
+}
+
 impl AppInner {
     pub fn new() -> AppState {
         let db = Db::open().expect("failed to open database");
@@ -83,28 +111,7 @@ impl AppInner {
 
     fn from_db(db: Db) -> AppState {
         let subs = db.load_subscriptions().unwrap_or_default();
-        let mut plans = db.load_agent_plans().unwrap_or_default();
-
-        // Ensure every registered Agent has a plan row (even when upgrading an existing DB).
-        for ag in crate::agents::registry().all() {
-            let ag_id = ag.id();
-            if !plans.iter().any(|p| p.agent_id == ag_id) {
-                let plan = AgentConfigPlan {
-                    agent_id: ag_id.to_string(),
-                    enabled: false,
-                    route_mode: "proxy".into(),
-                    gateway_port: 18080,
-                    bindings: vec![],
-                    default_binding: AgentBinding::default(),
-                    lock_auxiliary_model: false,
-                    env: Default::default(),
-                    thinking_auto_map: true,
-                    thinking_level_mappings: Default::default(),
-                };
-                let _ = db.save_agent_plan(&plan);
-                plans.push(plan);
-            }
-        }
+        let plans = reconcile_plans(&db, db.load_agent_plans().unwrap_or_default());
 
         let db = Mutex::new(db);
         let models_dev = Arc::new(ModelsDev::new());
@@ -311,30 +318,14 @@ impl AppInner {
 
     /// 从数据库重新加载订阅与 Agent 方案到内存路由状态。
     pub fn reload_from_db(&self) {
-        let (subs, mut plans) = match self.db.lock() {
-            Ok(db) => (
-                db.load_subscriptions().unwrap_or_default(),
-                db.load_agent_plans().unwrap_or_default(),
-            ),
+        let (subs, plans) = match self.db.lock() {
+            Ok(db) => {
+                let subs = db.load_subscriptions().unwrap_or_default();
+                let plans = reconcile_plans(&db, db.load_agent_plans().unwrap_or_default());
+                (subs, plans)
+            }
             Err(_) => return,
         };
-        for ag in crate::agents::registry().all() {
-            let ag_id = ag.id();
-            if !plans.iter().any(|p| p.agent_id == ag_id) {
-                plans.push(AgentConfigPlan {
-                    agent_id: ag_id.to_string(),
-                    enabled: false,
-                    route_mode: "proxy".into(),
-                    gateway_port: 18080,
-                    bindings: vec![],
-                    default_binding: AgentBinding::default(),
-                    lock_auxiliary_model: false,
-                    env: Default::default(),
-                    thinking_auto_map: true,
-                    thinking_level_mappings: Default::default(),
-                });
-            }
-        }
         if let Ok(mut r) = self.router.write() {
             r.subs = subs;
             r.plans = plans;

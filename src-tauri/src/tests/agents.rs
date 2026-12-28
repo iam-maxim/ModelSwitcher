@@ -241,6 +241,13 @@ fn grok_build_agent_extension() {
     let reg = agents::registry();
     let gb = reg.get("grok-build").expect("grok-build agent 已注册");
     assert!(reg.get("grok-build-gui").is_none(), "grok-build-gui 已移除");
+    // 退役名单与注册表必须互斥：若某天下架 harness 重新上架，先把它从名单里移除。
+    for id in crate::model::RETIRED_AGENT_IDS {
+        assert!(
+            reg.get(id).is_none(),
+            "retired id {id} must never be registered again without clearing the list"
+        );
+    }
 
     // 1. 核心属性
     assert_eq!(gb.id(), "grok-build");

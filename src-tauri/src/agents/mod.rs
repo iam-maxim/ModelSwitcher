@@ -593,10 +593,6 @@ impl AgentRegistry {
         self.agents.iter().find(|a| a.id() == id).cloned()
     }
 
-    pub fn get_or_default(&self, id: &str) -> Arc<dyn Agent> {
-        self.get(id).unwrap_or_else(|| self.agents[0].clone())
-    }
-
     pub fn icon_file_for(&self, id: &str) -> Option<&str> {
         self.agents
             .iter()

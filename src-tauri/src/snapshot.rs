@@ -77,6 +77,9 @@ pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
         let model_list: Vec<Value> = s.models.iter().map(|m| m.to_json_value()).collect();
         let mut used_by = vec![];
         for plan in &plans {
+            let Some(agent) = crate::agents::registry().get(&plan.agent_id) else {
+                continue;
+            };
             if !plan.enabled {
                 continue;
             }
@@ -94,12 +97,9 @@ pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
                 })
                 .collect();
             if !models.is_empty() {
-                let agent_name = crate::agents::agent_by_id(&plan.agent_id)
-                    .map(|a| a.display_name)
-                    .unwrap_or_else(|| plan.agent_id.clone());
                 used_by.push(json!({
                     "agentId": plan.agent_id,
-                    "agentName": agent_name,
+                    "agentName": agent.descriptor().display_name,
                     "routeMode": plan.route_mode,
                     "models": models.join(", "),
                 }));
@@ -214,10 +214,6 @@ pub fn agents_model(app: &AppState) -> Vec<Value> {
     let subs = app.subs();
     let mut list = vec![];
     for plan in app.plans() {
-        // Antigravity CLI 暂时隐藏：共存问题未解决前不对外展示该条目（保留注册与数据）。
-        if plan.agent_id == "antigravity-cli" {
-            continue;
-        }
         let Some(agent) = crate::agents::registry().get(&plan.agent_id) else {
             continue;
         };

@@ -264,6 +264,89 @@ async fn send_to_gateway_pipeline(app: crate::state::AppState, raw_http: &[u8]) 
 }
 
 #[tokio::test]
+async fn e2e_gateway_unknown_agent_route_is_404_and_never_reaches_upstream() {
+    let (up_port, up_rx) = start_mock_upstream(
+        "200 OK",
+        "application/json",
+        r#"{"id":"x","choices":[]}"#.to_string(),
+    )
+    .await;
+    let mut sub = SubscriptionAccount {
+        id: "sub_ghost".into(),
+        provider_id: "custom".into(),
+        name: "Ghost Upstream".into(),
+        endpoint: format!("http://127.0.0.1:{up_port}/v1"),
+        ..Default::default()
+    };
+    sub.models
+        .push(ModelSpec::new("glm-5.4", 200, 32, &["text"], &[]));
+    // 模拟残留的孤儿 plan：旧代码会回退到 OpenCode 适配器并按它路由到上游。
+    let orphan = AgentConfigPlan {
+        agent_id: "grok-build-gui".into(),
+        enabled: true,
+        route_mode: "proxy".into(),
+        gateway_port: 18080,
+        bindings: vec![AgentBinding {
+            sub_id: "sub_ghost".into(),
+            model_id: "glm-5.4".into(),
+        }],
+        default_binding: AgentBinding {
+            sub_id: "sub_ghost".into(),
+            model_id: "glm-5.4".into(),
+        },
+        lock_auxiliary_model: false,
+        env: Default::default(),
+        thinking_auto_map: true,
+        thinking_level_mappings: Default::default(),
+    };
+    let app = crate::state::AppInner::new_in_memory(vec![sub], vec![orphan]);
+    app.gateway
+        .set_expected_auth_token(Some("secret-gw-token".into()));
+
+    let req = |token: Option<&str>| {
+        let auth = token
+            .map(|t| format!("Authorization: Bearer {t}\r\n"))
+            .unwrap_or_default();
+        format!(
+            "POST /route/grok-build-gui/v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:18080\r\n{auth}Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+        )
+    };
+
+    // 鉴权先于 agent 解析：无 token 仍是 401，不泄露路由是否存在。
+    let resp = send_to_gateway_pipeline(app.clone(), req(None).as_bytes()).await;
+    assert!(
+        resp.starts_with("HTTP/1.1 401"),
+        "auth must come first: {resp}"
+    );
+
+    let resp = send_to_gateway_pipeline(app.clone(), req(Some("secret-gw-token")).as_bytes()).await;
+    assert!(
+        resp.starts_with("HTTP/1.1 404"),
+        "unknown agent must 404: {resp}"
+    );
+    assert!(resp.contains("unknown agent"));
+
+    // 已注册 Agent 的本地端点仍正常，证明改动没有误伤合法路由。
+    let models = send_to_gateway_pipeline(
+        app.clone(),
+        b"GET /route/opencode/v1/models HTTP/1.1\r\nHost: 127.0.0.1:18080\r\nAuthorization: Bearer secret-gw-token\r\n\r\n",
+    )
+    .await;
+    assert!(
+        models.starts_with("HTTP/1.1 200"),
+        "registered agent still works: {models}"
+    );
+
+    // 上游 mock 最多只会服务 1 个请求；这里断言它一个都没收到。
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(300), up_rx)
+            .await
+            .is_err(),
+        "no request may reach the upstream for an unknown agent"
+    );
+}
+
+#[tokio::test]
 async fn e2e_gateway_codex_responses_to_anthropic_upstream() {
     let anth_reply = json!({
         "id": "msg_e2e_1",

@@ -219,7 +219,17 @@ pub async fn handle_request(
         .await;
         return;
     }
-    let agent = agents::registry().get_or_default(&agent_id);
+    // 未知 Agent 直接拒绝：绝不能回退到任意适配器去匹配一条可能残留的孤儿 plan。
+    let Some(agent) = agents::registry().get(&agent_id) else {
+        write_simple(
+            &mut socket,
+            404,
+            br#"{"error":"unknown agent"}"#,
+            "application/json",
+        )
+        .await;
+        return;
+    };
     let (subs, plans) = app.routing_snapshot();
     let agent_plan = plans.iter().find(|p| p.agent_id == agent_id);
 
