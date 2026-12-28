@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
+    needs: [build-macos, build-macos-fallback]
+    if: ${{ !cancelled() && (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success') }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
