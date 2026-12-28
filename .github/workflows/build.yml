@@ -152,6 +152,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: verify-release-assets
+    if: ${{ !cancelled() && needs.verify-release-assets.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
