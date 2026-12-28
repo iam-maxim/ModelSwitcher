@@ -94,7 +94,8 @@ struct QuotaTimelineProvider: TimelineProvider {
             finish(Timeline(entries: [entry], policy: .after(nextUpdate)))
             return
         }
-        Task {
+
+        Task { @MainActor in
             let accounts = SharedStore.shared.loadAccounts()
                 .filter(\.isEnabled)
                 .sorted { $0.sortOrder < $1.sortOrder }
