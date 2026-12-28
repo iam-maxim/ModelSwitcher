@@ -1,0 +1,91 @@
+name: Build macOS
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build macOS (${{ inputs.runner }})
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify tag matches application version
+        shell: bash
+        run: |
+          bun -e '
+            import { readFileSync } from "node:fs";
+
+            const tag = process.env.GITHUB_REF_NAME;
+            const expected = tag.slice(1);
+            const versions = {
+              package: JSON.parse(readFileSync("package.json", "utf8")).version,
+              tauri: JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version,
+              cargo: readFileSync("src-tauri/Cargo.toml", "utf8").match(/^version = "([^"]+)"/m)?.[1],
+            };
+            const mismatches = Object.entries(versions).filter(([, version]) => version !== expected);
+
+            if (!/^v\d+\.\d+\.\d+$/.test(tag) || mismatches.length > 0) {
+              console.error(`Tag ${tag} must match package.json, tauri.conf.json, and Cargo.toml (${expected}).`);
+              console.error(Object.fromEntries(mismatches));
+              process.exit(1);
+            }
+          '
+
+      - name: Build application bundles
+        run: bun run tauri build --bundles app
+
+      - name: Embed macOS widget and create DMG
+        shell: bash
+        run: |
+          app_path="src-tauri/target/release/bundle/macos/ModelSwitcher.app"
+          bash src-tauri/macos-widget/build_and_embed.sh "$app_path"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          mkdir -p src-tauri/target/release/bundle/dmg
+          dmg_root="$(mktemp -d)"
+          trap 'rm -rf "$dmg_root"' EXIT
+          ditto "$app_path" "$dmg_root/ModelSwitcher.app"
+          ln -s /Applications "$dmg_root/Applications"
+          diskutil image create from \
+            --volumeName "ModelSwitcher" \
+            --format UDZO \
+            "$dmg_root" \
+            "src-tauri/target/release/bundle/dmg/ModelSwitcher_${GITHUB_REF_NAME#v}_$(uname -m).dmg"
+
+      - name: Collect release bundles
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp src-tauri/target/release/bundle/dmg/*.dmg release-assets/
+
+      - name: Upload release bundles
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macOS
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+          path: release-assets/*

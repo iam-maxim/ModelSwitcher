@@ -6,6 +6,7 @@
 
 ### 问题修复
 - macOS DMG 改为标准安装布局，打开后显示 `ModelSwitcher.app` 和 `Applications` 快捷方式，支持直接拖拽安装。
+- GitHub Actions 增加 macOS 备用 Runner，主 Runner 排队被取消时自动切换到 `macos-15`。
 - 合并云同步的自动同步与启用同步开关，启用后统一支持手动同步、定时拉取和变更自动上传。
 
 ### 界面优化

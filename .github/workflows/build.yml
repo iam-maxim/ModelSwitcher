@@ -16,9 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macOS
-            runner: macos-latest
-            bundles: app
           - platform: Linux
             runner: ubuntu-22.04
             bundles: deb,rpm,appimage
@@ -88,24 +85,6 @@ jobs:
       - name: Build application bundles
         run: bun run tauri build --bundles "${{ matrix.bundles }}"
 
-      - name: Embed macOS widget and create DMG
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          app_path="src-tauri/target/release/bundle/macos/ModelSwitcher.app"
-          bash src-tauri/macos-widget/build_and_embed.sh "$app_path"
-          codesign --verify --deep --strict --verbose=2 "$app_path"
-          mkdir -p src-tauri/target/release/bundle/dmg
-          dmg_root="$(mktemp -d)"
-          trap 'rm -rf "$dmg_root"' EXIT
-          ditto "$app_path" "$dmg_root/ModelSwitcher.app"
-          ln -s /Applications "$dmg_root/Applications"
-          diskutil image create from \
-            --volumeName "ModelSwitcher" \
-            --format UDZO \
-            "$dmg_root" \
-            "src-tauri/target/release/bundle/dmg/ModelSwitcher_${GITHUB_REF_NAME#v}_$(uname -m).dmg"
-
       - name: Collect release bundles
         shell: bash
         run: |
@@ -123,9 +102,23 @@ jobs:
           overwrite: true
           path: release-assets/*
 
+  build-macos:
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-latest
+
+  # GitHub can cancel macOS jobs after 15 minutes waiting for a runner.
+  build-macos-fallback:
+    needs: build-macos
+    if: ${{ always() && needs.build-macos.result != 'success' }}
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      runner: macos-15
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, build-macos, build-macos-fallback]
+    if: ${{ always() && needs.build.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
