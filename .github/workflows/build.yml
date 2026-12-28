@@ -107,7 +107,7 @@ jobs:
         run: |
           mkdir -p release-assets
           find src-tauri/target/release/bundle -type f \
-            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.msi' -o -name '*.exe' \) \
+            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name 'ModelSwitcher_*.AppImage' -o -name '*.msi' -o -name '*.exe' \) \
             -exec cp {} release-assets/ \;
 
       - name: Upload release bundles
