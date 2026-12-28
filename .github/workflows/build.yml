@@ -96,10 +96,14 @@ jobs:
           bash src-tauri/macos-widget/build_and_embed.sh "$app_path"
           codesign --verify --deep --strict --verbose=2 "$app_path"
           mkdir -p src-tauri/target/release/bundle/dmg
+          dmg_root="$(mktemp -d)"
+          trap 'rm -rf "$dmg_root"' EXIT
+          ditto "$app_path" "$dmg_root/ModelSwitcher.app"
+          ln -s /Applications "$dmg_root/Applications"
           diskutil image create from \
             --volumeName "ModelSwitcher" \
             --format UDZO \
-            "$app_path" \
+            "$dmg_root" \
             "src-tauri/target/release/bundle/dmg/ModelSwitcher_${GITHUB_REF_NAME#v}_$(uname -m).dmg"
 
       - name: Collect release bundles

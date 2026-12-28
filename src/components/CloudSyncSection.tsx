@@ -37,7 +37,6 @@ const { Text, Title } = Typography;
 type FormDraft = {
   provider: CloudSyncProvider;
   enabled: boolean;
-  autoSync: boolean;
   syncIntervalSeconds: number | null;
   profile: string;
   encryptionKey: string;
@@ -53,7 +52,6 @@ type FormDraft = {
 const DEFAULT_DRAFT: FormDraft = {
   provider: "s3",
   enabled: false,
-  autoSync: false,
   syncIntervalSeconds: 1800,
   profile: "default",
   encryptionKey: "",
@@ -70,7 +68,6 @@ function draftFromState(state: CloudSyncState): FormDraft {
   return {
     provider: state.config.provider,
     enabled: state.config.enabled,
-    autoSync: state.config.autoSync,
     syncIntervalSeconds: state.config.syncIntervalSeconds ?? 1800,
     profile: state.config.profile || "default",
     encryptionKey: "",
@@ -216,7 +213,6 @@ export default function CloudSyncSection() {
     return {
       provider: draft.provider,
       enabled: draft.enabled,
-      autoSync: draft.autoSync,
       syncIntervalSeconds: interval,
       profile: draft.profile.trim() || "default",
       encryptionKey: encKeyTrimmed,
@@ -534,13 +530,6 @@ export default function CloudSyncSection() {
               {formatIntervalHint(draft.syncIntervalSeconds, t)}
             </Text>
           </Flex>
-        </FormRow>
-
-        <FormRow label={t("sync.autoSync")} hint={t("sync.autoSyncHint")}>
-          <Switch
-            checked={draft.autoSync}
-            onChange={(v) => patchDraft({ autoSync: v })}
-          />
         </FormRow>
 
         <FormRow

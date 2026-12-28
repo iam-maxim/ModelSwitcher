@@ -60,7 +60,7 @@ pub fn spawn_background_loops(state: AppState) {
                 }
             }
             let cfg = load_config(&upload_state);
-            if !cfg.enabled || !cfg.auto_sync {
+            if !cfg.enabled {
                 continue;
             }
             if let Err(e) = upload_now(&upload_state, true).await {

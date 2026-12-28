@@ -354,7 +354,6 @@ export type CloudSyncS3Input = {
 export type CloudSyncConfigInput = {
   provider: CloudSyncProvider;
   enabled: boolean;
-  autoSync: boolean;
   syncIntervalSeconds: number;
   profile: string;
   encryptionKey: string;
@@ -366,7 +365,6 @@ export type CloudSyncState = {
   config: {
     provider: CloudSyncProvider;
     enabled: boolean;
-    autoSync: boolean;
     syncIntervalSeconds: number;
     profile: string;
     hasEncryptionKey: boolean;

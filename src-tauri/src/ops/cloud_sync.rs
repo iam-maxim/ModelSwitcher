@@ -31,7 +31,6 @@ pub struct S3ConfigInput {
 pub struct CloudSyncConfigInput {
     pub provider: String,
     pub enabled: bool,
-    pub auto_sync: bool,
     pub sync_interval_seconds: i64,
     #[serde(default)]
     pub profile: String,
@@ -86,7 +85,6 @@ fn resolve_candidate_config(
     Ok(CloudSyncConfig {
         provider,
         enabled: input.enabled,
-        auto_sync: input.auto_sync,
         sync_interval_seconds: input.sync_interval_seconds as u64,
         profile,
         encryption_key_enc,
@@ -120,7 +118,6 @@ pub fn get_cloud_sync_state(app: &AppState) -> Value {
         "config": {
             "provider": cfg.provider,
             "enabled": cfg.enabled,
-            "autoSync": cfg.auto_sync,
             "syncIntervalSeconds": cfg.sync_interval_seconds,
             "profile": profile,
             "hasEncryptionKey": !cfg.encryption_key_enc.trim().is_empty(),
@@ -147,7 +144,10 @@ pub fn get_cloud_sync_state(app: &AppState) -> Value {
     })
 }
 
-pub fn save_cloud_sync_config(app: &AppState, input: CloudSyncConfigInput) -> Result<String, String> {
+pub fn save_cloud_sync_config(
+    app: &AppState,
+    input: CloudSyncConfigInput,
+) -> Result<String, String> {
     let existing = cloud_sync::load_config(app);
     let candidate = resolve_candidate_config(&existing, &input)?;
 
@@ -189,7 +189,7 @@ pub fn save_cloud_sync_config(app: &AppState, input: CloudSyncConfigInput) -> Re
 
     // Never auto-upload immediately after binding a new sync target/crypto config;
     // the user should explicitly pull or push first to avoid wiping an existing remote backup.
-    if !target_or_crypto_changed && candidate.enabled && candidate.auto_sync {
+    if !target_or_crypto_changed && candidate.enabled {
         app.notify_sync_dirty();
     }
 
@@ -198,10 +198,7 @@ pub fn save_cloud_sync_config(app: &AppState, input: CloudSyncConfigInput) -> Re
 
 pub fn clear_cloud_sync_config(app: &AppState) -> Result<String, String> {
     {
-        let db = app
-            .db
-            .lock()
-            .map_err(|_| "内部数据库锁异常".to_string())?;
+        let db = app.db.lock().map_err(|_| "内部数据库锁异常".to_string())?;
         let _ = db.delete_setting(SETTINGS_KEY_CONFIG);
         let _ = db.delete_setting(SETTINGS_KEY_STATUS);
     }
@@ -272,7 +269,6 @@ mod tests {
         CloudSyncConfigInput {
             provider: "s3".into(),
             enabled: false,
-            auto_sync: false,
             sync_interval_seconds: interval,
             profile: "default".into(),
             encryption_key: String::new(),
@@ -300,6 +296,26 @@ mod tests {
     }
 
     #[test]
+    fn ignores_legacy_auto_sync_flag() {
+        let app = crate::state::AppInner::new_in_memory(vec![], vec![]);
+        let legacy = serde_json::json!({
+            "provider": "s3",
+            "enabled": true,
+            "autoSync": false,
+        });
+        app.db
+            .lock()
+            .unwrap()
+            .set_setting(SETTINGS_KEY_CONFIG, &legacy.to_string())
+            .unwrap();
+
+        assert!(cloud_sync::load_config(&app).enabled);
+        let state = get_cloud_sync_state(&app);
+        assert_eq!(state["config"]["enabled"], true);
+        assert!(state["config"].get("autoSync").is_none());
+    }
+
+    #[test]
     fn preserves_secret_and_clears_encryption_key_when_requested() {
         let app = crate::state::AppInner::new_in_memory(vec![], vec![]);
         let mut first = base_input(1800);
@@ -317,8 +333,14 @@ mod tests {
         second.encryption_key.clear();
         save_cloud_sync_config(&app, second).unwrap();
         let cfg2 = cloud_sync::load_config(&app);
-        assert_eq!(crate::crypto::decrypt_checked(&cfg2.s3.secret_access_key_enc).unwrap(), "SECRET");
-        assert_eq!(crate::crypto::decrypt_checked(&cfg2.encryption_key_enc).unwrap(), "enc-pass");
+        assert_eq!(
+            crate::crypto::decrypt_checked(&cfg2.s3.secret_access_key_enc).unwrap(),
+            "SECRET"
+        );
+        assert_eq!(
+            crate::crypto::decrypt_checked(&cfg2.encryption_key_enc).unwrap(),
+            "enc-pass"
+        );
 
         // Explicit clearEncryptionKey clears passphrase back to plaintext mode
         let mut third = base_input(60);
@@ -327,6 +349,9 @@ mod tests {
         save_cloud_sync_config(&app, third).unwrap();
         let cfg3 = cloud_sync::load_config(&app);
         assert!(cfg3.encryption_key_enc.is_empty());
-        assert_eq!(crate::crypto::decrypt_checked(&cfg3.s3.secret_access_key_enc).unwrap(), "SECRET");
+        assert_eq!(
+            crate::crypto::decrypt_checked(&cfg3.s3.secret_access_key_enc).unwrap(),
+            "SECRET"
+        );
     }
 }

@@ -72,8 +72,6 @@ pub struct CloudSyncConfig {
     pub provider: String,
     #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
-    pub auto_sync: bool,
     #[serde(default = "default_sync_interval_seconds")]
     pub sync_interval_seconds: u64,
     #[serde(default = "default_profile")]
@@ -89,7 +87,6 @@ impl Default for CloudSyncConfig {
         Self {
             provider: default_provider(),
             enabled: false,
-            auto_sync: false,
             sync_interval_seconds: DEFAULT_SYNC_INTERVAL_SECONDS,
             profile: default_profile(),
             encryption_key_enc: String::new(),

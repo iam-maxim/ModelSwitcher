@@ -474,7 +474,7 @@ export function SubEditor({
               </Form.Item>
             </MacFormRow>
             {!isOAuth && (
-              <MacFormRow label="Token / Key" last>
+              <MacFormRow label={t("pool.editor.apiKey")} last>
                 <Form.Item name="apiKey" style={{ marginBottom: 0 }}>
                   <Input.Password
                     size="small"
