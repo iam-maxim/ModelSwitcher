@@ -96,6 +96,202 @@ fn sample_plan(route_mode: &str) -> AgentConfigPlan {
     }
 }
 
+fn single_binding_plan(route_mode: &str, sub_id: &str, model_id: &str) -> AgentConfigPlan {
+    let binding = AgentBinding {
+        sub_id: sub_id.into(),
+        model_id: model_id.into(),
+    };
+    AgentConfigPlan {
+        bindings: vec![binding.clone()],
+        default_binding: binding,
+        ..sample_plan(route_mode)
+    }
+}
+
+fn render_single_model(plan: &AgentConfigPlan, subs: &[SubscriptionAccount]) -> Value {
+    let ctx = PlanCtx {
+        plan,
+        subscriptions: subs,
+    };
+    let text = build_models_json_with_managed(&ctx, json!({}), &[]);
+    let root: Value = serde_json::from_str(&text).unwrap();
+    let provider = if plan.route_mode == "proxy" {
+        "modelswitcher"
+    } else {
+        plan.bindings[0].sub_id.as_str()
+    };
+    root["providers"][provider]["models"][0].clone()
+}
+
+#[test]
+fn thinking_projection_is_tier_value_map() {
+    assert_eq!(
+        PiAgent.thinking_projection(),
+        ThinkingProjection::TierValueMap
+    );
+}
+
+#[test]
+fn thinking_projection_one_to_one_has_explicit_nulls_and_omitted_extras() {
+    let mut subs = sample_subs();
+    subs[0].models[0].reasoning_levels = ["none", "low", "high", "max"].map(String::from).to_vec();
+    let plan = single_binding_plan("direct", "sub_chat", "qwen3.8-27b");
+    let model = render_single_model(&plan, &subs);
+
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(
+        model["thinkingLevelMap"],
+        json!({
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "max": "max"
+        })
+    );
+    assert!(model["thinkingLevelMap"].get("xhigh").is_none());
+}
+
+#[test]
+fn thinking_projection_partial_mapping_nulls_every_unconnected_default_tier() {
+    let mut subs = sample_subs();
+    subs[0].models[0].reasoning_levels = ["none", "low", "high", "max"].map(String::from).to_vec();
+    let mut plan = single_binding_plan("direct", "sub_chat", "qwen3.8-27b");
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "sub_chat::qwen3.8-27b".into(),
+        [("high".into(), "max".into())].into_iter().collect(),
+    );
+    let model = render_single_model(&plan, &subs);
+
+    assert_eq!(
+        model["thinkingLevelMap"],
+        json!({
+            "off": null,
+            "minimal": null,
+            "low": null,
+            "medium": null,
+            "high": "max"
+        })
+    );
+    assert!(model["thinkingLevelMap"].get("xhigh").is_none());
+    assert!(model["thinkingLevelMap"].get("max").is_none());
+}
+
+#[test]
+fn thinking_projection_off_only_disables_reasoning_and_map() {
+    for levels in [vec![], vec!["none".to_string()]] {
+        let mut subs = sample_subs();
+        subs[0].models[0].reasoning_levels = levels;
+        let mut plan = single_binding_plan("direct", "sub_chat", "qwen3.8-27b");
+        plan.thinking_auto_map = false;
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(model["reasoning"], false);
+        assert!(model.get("thinkingLevelMap").is_none());
+        assert!(model.get("compat").is_none());
+    }
+}
+
+#[test]
+fn thinking_projection_native_fallback_preserves_native_levels() {
+    let subs = sample_subs();
+    let mut plan = single_binding_plan("direct", "sub_chat", "qwen3.8-27b");
+    plan.thinking_auto_map = false;
+    let model = render_single_model(&plan, &subs);
+
+    assert_eq!(model["reasoning"], true);
+    assert!(model.get("thinkingLevelMap").is_none());
+    assert_eq!(model["compat"]["supportsReasoningEffort"], true);
+
+    let no_reasoning = ModelSpec::new("plain", 100, 10, &["text"], &["none"]);
+    let model = model_spec_to_pi(
+        "plain",
+        "Plain",
+        Some(&no_reasoning),
+        None,
+        WireProtocol::OpenAiChat,
+        ProjectionPlan::NativeFallback,
+        "direct",
+    );
+    assert_eq!(model["reasoning"], false);
+    assert!(model.get("thinkingLevelMap").is_none());
+    assert!(model.get("compat").is_none());
+}
+
+#[test]
+fn thinking_projection_invalid_mapping_falls_back_to_native() {
+    let subs = sample_subs();
+    let mut plan = single_binding_plan("direct", "sub_chat", "qwen3.8-27b");
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "sub_chat::qwen3.8-27b".into(),
+        [("off".into(), "low".into())].into_iter().collect(),
+    );
+    let model = render_single_model(&plan, &subs);
+
+    assert_eq!(model["reasoning"], true);
+    assert!(model.get("thinkingLevelMap").is_none());
+    assert_eq!(model["compat"]["supportsReasoningEffort"], true);
+}
+
+#[test]
+fn thinking_projection_proxy_writes_tier_identity() {
+    let mut subs = sample_subs();
+    subs[0].models[0].reasoning_levels = ["none", "low", "high", "max"].map(String::from).to_vec();
+    let mut plan = single_binding_plan("proxy", "sub_chat", "qwen3.8-27b");
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "sub_chat::qwen3.8-27b".into(),
+        [
+            ("off".into(), "none".into()),
+            ("low".into(), "max".into()),
+            ("high".into(), "none".into()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let model = render_single_model(&plan, &subs);
+
+    assert_eq!(
+        model["thinkingLevelMap"],
+        json!({
+            "off": "off",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high"
+        })
+    );
+}
+
+#[test]
+fn thinking_projection_none_close_follows_protocol_and_non_off_none_stays_string() {
+    let mut subs = sample_subs();
+    subs[1].models[0].reasoning_levels = ["none", "high"].map(String::from).to_vec();
+    let mut plan = single_binding_plan("proxy", "sub_resp", "gpt-5");
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "sub_resp::gpt-5".into(),
+        [
+            ("off".into(), "none".into()),
+            ("high".into(), "none".into()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let proxy = render_single_model(&plan, &subs);
+    assert_eq!(proxy["api"], "openai-responses");
+    assert_eq!(proxy["thinkingLevelMap"]["off"], "off");
+    assert_eq!(proxy["thinkingLevelMap"]["high"], "high");
+
+    plan.route_mode = "direct".into();
+    let direct = render_single_model(&plan, &subs);
+    assert_eq!(direct["thinkingLevelMap"]["off"], Value::Null);
+    assert_eq!(direct["thinkingLevelMap"]["high"], "none");
+}
+
 #[test]
 fn build_models_json_preserves_foreign_providers_and_protocol_rules() {
     let subs = sample_subs();
@@ -156,8 +352,7 @@ fn build_models_json_preserves_foreign_providers_and_protocol_rules() {
         plan: &direct_plan,
         subscriptions: &subs,
     };
-    let direct_text =
-        build_models_json(&direct_ctx, serde_json::from_str(&proxy_text).unwrap());
+    let direct_text = build_models_json(&direct_ctx, serde_json::from_str(&proxy_text).unwrap());
     let direct_val: Value = serde_json::from_str(&direct_text).unwrap();
 
     assert!(direct_val["providers"].get("funde").is_some());
@@ -337,8 +532,7 @@ fn setup_and_restore_sync_pi_settings_and_desktop_branches() {
     assert!(set_after.get("defaultModel").is_none());
     assert_eq!(set_after["theme"], "dark");
     let models_after: Value =
-        serde_json::from_str(&fs::read_to_string(agent_dir.join("models.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(agent_dir.join("models.json")).unwrap()).unwrap();
     assert!(models_after["providers"].get("funde").is_some());
     assert!(models_after["providers"].get("modelswitcher").is_none());
 

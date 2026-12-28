@@ -140,6 +140,24 @@ export type ThinkingForwardMode =
   | "aliasInherited"
   | "passthroughIdentity";
 
+export type ThinkingProjection =
+  | "tierValueMap"
+  | "tierNameList"
+  | "aliasCap"
+  | "gatewayOnly";
+
+export type ThinkingSaveResult = {
+  saved: boolean;
+  applied: boolean;
+  message: string;
+  errors: string[];
+};
+
+export type ThinkingRecommendation = {
+  mappings: ThinkingLevelMappings;
+  unmatched: Record<BindingKey, string[]>;
+};
+
 /** 持久化映射：bindingKey → tierId → 模型原生档位。 */
 export type ThinkingLevelMappings = Record<
   BindingKey,
@@ -159,6 +177,7 @@ export type AgentInfo = {
   lockAuxiliaryModel: boolean;
   thinkingTiers?: HarnessThinkingTier[];
   thinkingForwardMode?: ThinkingForwardMode;
+  thinkingProjection?: ThinkingProjection;
   thinkingLevelMappings?: ThinkingLevelMappings;
   thinkingAutoMap: boolean;
   env: Record<string, string>;
@@ -422,9 +441,11 @@ export const api = {
   setLockAuxiliaryModel: (agentId: string, enabled: boolean) =>
     invoke<string>("set_lock_auxiliary_model", { agentId, enabled }),
   setThinkingLevelMappings: (agentId: string, mappings: ThinkingLevelMappings) =>
-    invoke<string>("set_thinking_level_mappings", { agentId, mappings }),
+    invoke<ThinkingSaveResult>("set_thinking_level_mappings", { agentId, mappings }),
   setThinkingAutoMap: (agentId: string, enabled: boolean) =>
-    invoke<string>("set_thinking_auto_map", { agentId, enabled }),
+    invoke<ThinkingSaveResult>("set_thinking_auto_map", { agentId, enabled }),
+  recommendThinkingMappings: (agentId: string) =>
+    invoke<ThinkingRecommendation>("recommend_thinking_mappings", { agentId }),
   toggleModelBinding: (agentId: string, subId: string, modelId: string) =>
     invoke<string>("toggle_model_binding", { agentId, subId, modelId }),
   toggleAllModelsForSub: (agentId: string, subId: string) =>

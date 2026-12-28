@@ -2386,7 +2386,7 @@ dependencies = [
 
 [[package]]
 name = "modelswitcher"
-version = "0.7.2"
+version = "0.7.5"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

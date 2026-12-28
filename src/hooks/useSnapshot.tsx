@@ -101,7 +101,7 @@ export function useSnapshotState({
   }, [setSelectedAgentId, setSelectedSubId]);
 
   const run = useCallback(
-    async (fn: () => Promise<string | void>, opts?: { refresh?: boolean }) => {
+    async (fn: () => Promise<unknown>, opts?: { refresh?: boolean }) => {
       try {
         const msg = await fn();
         if (typeof msg === "string" && msg) toast(msg);

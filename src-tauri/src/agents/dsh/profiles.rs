@@ -17,6 +17,7 @@ fn sync_profile_default_patch(
     profile_name: &str,
     default_provider: &str,
     default_model: &str,
+    allowed_efforts: Option<&HashSet<String>>,
 ) -> Result<(), String> {
     let existing = if patch_path.is_file() {
         fs::read_to_string(patch_path)
@@ -58,6 +59,19 @@ fn sync_profile_default_patch(
                 .is_some_and(|s| s == "agent-default-model");
             if is_default_row {
                 if let Some(existing_cfg) = map.get_mapping("config") {
+                    if let Some(allowed) = allowed_efforts {
+                        if let Some(current) = existing_cfg
+                            .get("reasoningEffort")
+                            .and_then(|v| v.as_scalar().map(|s| s.as_string()))
+                        {
+                            if !allowed.contains(&current) {
+                                return Err(format!(
+                                    "DSH profile「{}」的默认思考档位「{}」不在本次映射中；请在 DSH 中重新选择默认思考档位后重试",
+                                    profile_name, current
+                                ));
+                            }
+                        }
+                    }
                     existing_cfg.set("provider", default_provider);
                     existing_cfg.set("model", default_model);
                 } else {
@@ -93,6 +107,7 @@ pub(crate) fn sync_existing_profiles_default_model(
     backup_root: &Path,
     default_provider: &str,
     default_model: &str,
+    allowed_efforts: Option<&HashSet<String>>,
 ) -> Result<(), String> {
     let profiles_dir = home.join("profiles");
     if !profiles_dir.is_dir() {
@@ -125,7 +140,73 @@ pub(crate) fn sync_existing_profiles_default_model(
                 &name,
                 default_provider,
                 default_model,
+                allowed_efforts,
             )?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_existing_profiles_default_effort(
+    home: &Path,
+    allowed_efforts: Option<&HashSet<String>>,
+) -> Result<(), String> {
+    let Some(allowed) = allowed_efforts else {
+        return Ok(());
+    };
+    let profiles_dir = home.join("profiles");
+    if !profiles_dir.is_dir() {
+        return Ok(());
+    }
+    let Ok(rd) = fs::read_dir(&profiles_dir) else {
+        return Ok(());
+    };
+    for entry in rd.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let patch_path = dir.join("cordis.patch.yml");
+        if !patch_path.is_file() {
+            continue;
+        }
+        let existing = fs::read_to_string(&patch_path)
+            .map_err(|e| format!("无法读取 {}：{}", patch_path.display(), e))?;
+        if existing.contains("!!js") {
+            continue;
+        }
+        let Ok(doc) = existing.parse::<Document>() else {
+            continue;
+        };
+        let Some(seq) = doc.as_sequence() else {
+            continue;
+        };
+        for item in seq.values() {
+            let Some(map) = item.as_mapping() else {
+                continue;
+            };
+            let is_default_row = map
+                .get("id")
+                .and_then(|v| v.as_scalar().map(|s| s.as_string()))
+                .is_some_and(|s| s == "agent-default-model");
+            if !is_default_row {
+                continue;
+            }
+            let Some(cfg) = map.get_mapping("config") else {
+                continue;
+            };
+            if let Some(current) = cfg
+                .get("reasoningEffort")
+                .and_then(|v| v.as_scalar().map(|s| s.as_string()))
+            {
+                if !allowed.contains(&current) {
+                    return Err(format!(
+                        "DSH profile「{}」的默认思考档位「{}」不在本次映射中；请在 DSH 中重新选择默认思考档位后重试",
+                        entry.file_name().to_string_lossy(),
+                        current
+                    ));
+                }
+            }
         }
     }
     Ok(())
@@ -198,7 +279,10 @@ pub(crate) fn restore_profiles_at(home: &Path, backup_root: &Path) -> Result<(),
                         || profile_name.contains('\\')
                         || profile_name.contains('\0')
                         || !matches!(
-                            Path::new(profile_name).components().collect::<Vec<_>>().as_slice(),
+                            Path::new(profile_name)
+                                .components()
+                                .collect::<Vec<_>>()
+                                .as_slice(),
                             [std::path::Component::Normal(_)]
                         )
                     {

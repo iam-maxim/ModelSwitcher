@@ -1,6 +1,7 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
+    command_exists, projection_plan_for_binding, Agent, AgentDescriptor, PlanCtx, ProjectionPlan,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -29,6 +30,8 @@ fn omp_model_value(
     spec: Option<&ModelSpec>,
     per_model_api: &str,
     effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    proxy: bool,
 ) -> Mapping {
     let model = Mapping::new();
     model.set("id", model_id);
@@ -47,30 +50,85 @@ fn omp_model_value(
         model.set("input", input_seq);
         let levels = normalize_reasoning_levels(&spec.reasoning_levels);
         let has_none = levels.iter().any(|l| l.as_str() == "none");
-        let efforts_seq = Sequence::new();
-        for level in &levels {
-            if level.as_str() != "none" {
-                efforts_seq.push(level.as_str());
-            }
-        }
-        model.set("reasoning", !levels.is_empty());
-        if !efforts_seq.is_empty() {
-            let thinking = Mapping::new();
-            thinking.set("mode", "effort");
-            thinking.set("efforts", efforts_seq);
-            model.set("thinking", thinking);
-            if effective_proto == WireProtocol::OpenAiChat {
-                let compat = Mapping::new();
-                compat.set("supportsReasoningEffort", true);
-                compat.set("thinkingFormat", "openai");
-                if has_none {
-                    compat.set("reasoningDisableMode", "none-effort");
+        match projection {
+            ProjectionPlan::Map(entries) => {
+                let efforts_seq = Sequence::new();
+                for entry in &entries {
+                    if entry.tier_id != "off" {
+                        efforts_seq.push(entry.tier_id.as_str());
+                    }
                 }
-                model.set("compat", compat);
+                let thinking = Mapping::new();
+                thinking.set("mode", "effort");
+                thinking.set("efforts", efforts_seq);
+                if !proxy {
+                    let effort_map = Mapping::new();
+                    for entry in &entries {
+                        if entry.tier_id != "off" {
+                            effort_map.set(entry.tier_id.as_str(), entry.option_id.as_str());
+                        }
+                    }
+                    if !effort_map.is_empty() {
+                        thinking.set("effortMap", effort_map);
+                    }
+                }
+                model.set("reasoning", true);
+                model.set("thinking", thinking);
+                if effective_proto == WireProtocol::OpenAiChat {
+                    let compat = Mapping::new();
+                    compat.set("supportsReasoningEffort", true);
+                    compat.set("thinkingFormat", "openai");
+                    if entries
+                        .iter()
+                        .any(|entry| entry.tier_id == "off" && entry.option_id == "none")
+                    {
+                        compat.set("reasoningDisableMode", "none-effort");
+                    }
+                    model.set("compat", compat);
+                }
+            }
+            ProjectionPlan::OffOnly => model.set("reasoning", false),
+            ProjectionPlan::NativeFallback | ProjectionPlan::Invalid(_) => {
+                let efforts_seq = Sequence::new();
+                for level in &levels {
+                    if level.as_str() != "none" {
+                        efforts_seq.push(level.as_str());
+                    }
+                }
+                model.set("reasoning", !levels.is_empty());
+                if !efforts_seq.is_empty() {
+                    let thinking = Mapping::new();
+                    thinking.set("mode", "effort");
+                    thinking.set("efforts", efforts_seq);
+                    model.set("thinking", thinking);
+                    if effective_proto == WireProtocol::OpenAiChat {
+                        let compat = Mapping::new();
+                        compat.set("supportsReasoningEffort", true);
+                        compat.set("thinkingFormat", "openai");
+                        if has_none {
+                            compat.set("reasoningDisableMode", "none-effort");
+                        }
+                        model.set("compat", compat);
+                    }
+                }
             }
         }
     }
     model
+}
+
+fn projection_for_binding(ctx: &PlanCtx<'_>, binding_key: &str) -> ProjectionPlan {
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(|error| {
+        eprintln!("[ModelSwitcher] omp 思考档位投影无效，回退原生档位（{binding_key}）：{error}");
+        ProjectionPlan::NativeFallback
+    })
 }
 
 fn omp_provider_value(api: &str, base_url: &str, api_key: &str, models: Vec<Mapping>) -> Mapping {
@@ -203,6 +261,10 @@ impl Agent for OmpAgent {
         ThinkingForwardMode::CanonicalPassthrough
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
+    }
+
     fn default_ingress_protocol(&self) -> WireProtocol {
         WireProtocol::OpenAiChat
     }
@@ -268,7 +330,17 @@ impl Agent for OmpAgent {
                 } else {
                     ""
                 };
-                models.push(omp_model_value(exposed_id, label, spec, api, effective_proto));
+                let projection =
+                    projection_for_binding(ctx, &format!("{}::{}", b.sub_id, b.model_id));
+                models.push(omp_model_value(
+                    exposed_id,
+                    label,
+                    spec,
+                    api,
+                    effective_proto,
+                    projection,
+                    true,
+                ));
             }
             providers.set(
                 "modelswitcher",
@@ -305,7 +377,19 @@ impl Agent for OmpAgent {
                                     .get(&(sid.clone(), b.model_id.clone()))
                                     .map(|v| v.display_name.as_str())
                                     .unwrap_or_else(|| ctx.model_display_name(&sid, &b.model_id));
-                                omp_model_value(&b.model_id, display_name, spec, "", sub_proto)
+                                let projection = projection_for_binding(
+                                    ctx,
+                                    &format!("{}::{}", b.sub_id, b.model_id),
+                                );
+                                omp_model_value(
+                                    &b.model_id,
+                                    display_name,
+                                    spec,
+                                    "",
+                                    sub_proto,
+                                    projection,
+                                    false,
+                                )
                             })
                             .collect()
                     })
@@ -423,6 +507,208 @@ impl Agent for OmpAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::thinking::ProjectedTier;
+    use crate::model::AgentConfigPlan;
+
+    fn partial_projection() -> ProjectionPlan {
+        ProjectionPlan::Map(vec![
+            ProjectedTier {
+                tier_id: "off".into(),
+                option_id: "none".into(),
+            },
+            ProjectedTier {
+                tier_id: "low".into(),
+                option_id: "max".into(),
+            },
+            ProjectedTier {
+                tier_id: "high".into(),
+                option_id: "minimal".into(),
+            },
+            ProjectedTier {
+                tier_id: "xhigh".into(),
+                option_id: "none".into(),
+            },
+        ])
+    }
+
+    fn full_spec() -> ModelSpec {
+        ModelSpec::new(
+            "demo",
+            128,
+            16,
+            &["text"],
+            &["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        )
+    }
+
+    fn efforts(model: &Mapping) -> Vec<String> {
+        model
+            .get_mapping("thinking")
+            .unwrap()
+            .get_sequence("efforts")
+            .unwrap()
+            .values()
+            .map(|value| value.as_scalar().unwrap().as_string().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn omp_direct_projects_only_connected_tiers_and_mapped_options() {
+        assert_eq!(
+            OmpAgent.thinking_projection(),
+            ThinkingProjection::TierValueMap
+        );
+        let model = omp_model_value(
+            "demo",
+            "Demo",
+            Some(&full_spec()),
+            "",
+            WireProtocol::OpenAiChat,
+            partial_projection(),
+            false,
+        );
+        assert_eq!(efforts(&model), vec!["low", "high", "xhigh"]);
+        let effort_map = model
+            .get_mapping("thinking")
+            .unwrap()
+            .get_mapping("effortMap")
+            .unwrap();
+        assert_eq!(
+            effort_map
+                .get("low")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "max"
+        );
+        assert_eq!(
+            effort_map
+                .get("high")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "minimal"
+        );
+        assert_eq!(
+            effort_map
+                .get("xhigh")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "none"
+        );
+        assert!(!effort_map.contains_key("off"));
+        assert!(!effort_map.contains_key("medium"));
+        let compat = model.get_mapping("compat").unwrap();
+        assert_eq!(
+            compat
+                .get("reasoningDisableMode")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "none-effort"
+        );
+    }
+
+    #[test]
+    fn omp_proxy_projects_tier_identity_without_effort_map() {
+        let model = omp_model_value(
+            "demo",
+            "Demo",
+            Some(&full_spec()),
+            "",
+            WireProtocol::OpenAiChat,
+            partial_projection(),
+            true,
+        );
+        assert_eq!(efforts(&model), vec!["low", "high", "xhigh"]);
+        assert!(model
+            .get_mapping("thinking")
+            .unwrap()
+            .get("effortMap")
+            .is_none());
+    }
+
+    #[test]
+    fn omp_off_only_disables_reasoning_without_requires_effort_clamping() {
+        let model = omp_model_value(
+            "demo",
+            "Demo",
+            Some(&full_spec()),
+            "",
+            WireProtocol::OpenAiChat,
+            ProjectionPlan::OffOnly,
+            false,
+        );
+        assert_eq!(model.get("reasoning").unwrap().to_bool(), Some(false));
+        // No thinking.requiresEffort: omp would otherwise clamp Off to the lowest effort.
+        assert!(model.get("thinking").is_none());
+        assert!(model.get("compat").is_none());
+    }
+
+    #[test]
+    fn omp_native_fallback_keeps_native_efforts() {
+        let spec = ModelSpec::new("demo", 128, 16, &["text"], &["none", "low", "high"]);
+        let model = omp_model_value(
+            "demo",
+            "Demo",
+            Some(&spec),
+            "",
+            WireProtocol::OpenAiChat,
+            ProjectionPlan::NativeFallback,
+            false,
+        );
+        assert_eq!(efforts(&model), vec!["low", "high"]);
+        assert!(model
+            .get_mapping("thinking")
+            .unwrap()
+            .get("effortMap")
+            .is_none());
+        assert_eq!(
+            model
+                .get_mapping("compat")
+                .unwrap()
+                .get("reasoningDisableMode")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "none-effort"
+        );
+    }
+
+    #[test]
+    fn omp_invalid_projection_logs_and_falls_back_to_native() {
+        let mut plan: AgentConfigPlan = serde_json::from_str(r#"{"agentId":"omp"}"#).unwrap();
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "sub::model".into(),
+            std::collections::BTreeMap::from([("off".into(), "high".into())]),
+        );
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            models: vec![ModelSpec::new(
+                "model",
+                128,
+                16,
+                &["text"],
+                &["none", "high"],
+            )],
+            ..Default::default()
+        };
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        assert_eq!(
+            projection_for_binding(&ctx, "sub::model"),
+            ProjectionPlan::NativeFallback
+        );
+    }
 
     #[test]
     fn providers_mapping_salvages_foreign_entries_from_mixed_indentation() {
@@ -475,6 +761,8 @@ mod tests {
                     None,
                     "",
                     WireProtocol::OpenAiChat,
+                    ProjectionPlan::NativeFallback,
+                    false,
                 )],
             ),
         );
@@ -507,12 +795,32 @@ mod tests {
             Some(&spec),
             "",
             WireProtocol::OpenAiChat,
+            ProjectionPlan::NativeFallback,
+            false,
         );
-        let compat = chat_model.get_mapping("compat").expect("chat model needs compat");
-        assert_eq!(compat.get("supportsReasoningEffort").unwrap().to_bool(), Some(true));
-        assert_eq!(compat.get("thinkingFormat").unwrap().as_scalar().unwrap().as_string(), "openai");
+        let compat = chat_model
+            .get_mapping("compat")
+            .expect("chat model needs compat");
         assert_eq!(
-            compat.get("reasoningDisableMode").unwrap().as_scalar().unwrap().as_string(),
+            compat.get("supportsReasoningEffort").unwrap().to_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            compat
+                .get("thinkingFormat")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
+            "openai"
+        );
+        assert_eq!(
+            compat
+                .get("reasoningDisableMode")
+                .unwrap()
+                .as_scalar()
+                .unwrap()
+                .as_string(),
             "none-effort"
         );
 
@@ -522,6 +830,8 @@ mod tests {
             Some(&spec),
             "openai-responses",
             WireProtocol::OpenAiResponses,
+            ProjectionPlan::NativeFallback,
+            false,
         );
         assert!(resp_model.get("compat").is_none());
     }

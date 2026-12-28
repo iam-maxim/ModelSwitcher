@@ -6,8 +6,8 @@ pub mod codebuddy;
 pub mod codex;
 pub mod config_io;
 pub mod detect;
-pub mod env_policy;
 pub mod dsh;
+pub mod env_policy;
 pub mod grok_build;
 pub mod kilo;
 pub mod kimi;
@@ -22,14 +22,14 @@ pub mod stepcode;
 pub mod thinking;
 pub mod zcode;
 
-
 pub use detect::{application_exists, command_exists};
+pub use probe::BackgroundProbeKind;
 pub use thinking::{
     canonical_thinking_tiers, claude_thinking_tiers, default_read_incoming_thinking,
-    automatic_thinking_mappings,
-    HarnessThinkingTier, IncomingThinking, ThinkingForwardMode,
+    effective_thinking_mappings, projection_plan_for_binding, recommend_thinking_mappings,
+    HarnessThinkingTier, IncomingThinking, ProjectedTier, ProjectionPlan, ThinkingForwardMode,
+    ThinkingProjection, ThinkingRecommendation,
 };
-pub use probe::BackgroundProbeKind;
 
 use crate::model::{
     ordered_bindings_default_first, AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount,
@@ -543,6 +543,11 @@ pub trait Agent: Send + Sync {
     /// 默认按标准 OpenAI / Anthropic 语义改写；私有 schema 的 harness 覆写此方法。
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    /// 该 Harness 能将映射投影到原生配置的能力。
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::GatewayOnly
     }
 
     /// 入站思考状态 → 该 harness 标准档位 ID 的识别规则。

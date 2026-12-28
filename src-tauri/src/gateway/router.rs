@@ -1,5 +1,7 @@
 use crate::agents::{build_exposed_model_map, Agent};
-use crate::model::{ordered_bindings_default_first, AgentConfigPlan, ModelSpec, SubscriptionAccount};
+use crate::model::{
+    ordered_bindings_default_first, AgentConfigPlan, ModelSpec, SubscriptionAccount,
+};
 use crate::providers::Provider;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -37,13 +39,12 @@ pub fn resolve_route(
         if p.agent_id != agent_id {
             continue;
         }
-        if p.thinking_auto_map {
-            let tiers = agent.thinking_tiers();
-            if !tiers.is_empty() {
-                thinking_mappings = Some(crate::agents::automatic_thinking_mappings(p, subs, &tiers));
+        let tiers = agent.thinking_tiers();
+        if !tiers.is_empty() {
+            let mappings = crate::agents::effective_thinking_mappings(p, subs, &tiers);
+            if !mappings.is_empty() {
+                thinking_mappings = Some(mappings);
             }
-        } else if !p.thinking_level_mappings.is_empty() {
-            thinking_mappings = Some(p.thinking_level_mappings.clone());
         }
         let ordered = ordered_bindings_default_first(p);
         // 先精确匹配原始 model ID，避免把合法自定义 ID 的 -high 等后缀误当档位。

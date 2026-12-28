@@ -1,7 +1,7 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, Agent, AgentDescriptor, PlanCtx,
-    ThinkingForwardMode,
+    application_exists, command_exists, projection_plan_for_binding, Agent, AgentDescriptor,
+    PlanCtx, ProjectionPlan, ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::WireProtocol;
 use crate::paths::{backups_dir, expand_home};
@@ -57,13 +57,7 @@ fn read_codex_config_with_managed(
     let existing = match fs::read_to_string(&real) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            return Err(format!(
-                "读取 Codex 配置失败：{} ({})",
-                real.display(),
-                e
-            ))
-        }
+        Err(e) => return Err(format!("读取 Codex 配置失败：{} ({})", real.display(), e)),
     };
     build_codex_config_from_with_managed(&existing, ctx, previous_managed)
 }
@@ -190,6 +184,50 @@ fn build_codex_config_from_with_managed(
     Ok(doc.to_string())
 }
 
+fn projected_reasoning_levels(
+    ctx: &PlanCtx<'_>,
+    binding_key: &str,
+    spec: Option<&crate::model::ModelSpec>,
+) -> Vec<String> {
+    let native = spec
+        .map(|spec| normalize_reasoning_levels(&spec.reasoning_levels))
+        .unwrap_or_default();
+    let projection = projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierNameList,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid);
+    let levels = match projection {
+        ProjectionPlan::Map(entries) => entries
+            .into_iter()
+            .map(|entry| {
+                if entry.tier_id == "off" {
+                    "none".to_string()
+                } else {
+                    entry.tier_id
+                }
+            })
+            .collect(),
+        ProjectionPlan::OffOnly => vec!["none".to_string()],
+        ProjectionPlan::NativeFallback => native,
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.codex",
+                &format!("思考档位投影回退到原生档位: {}", reason),
+            );
+            native
+        }
+    };
+    if levels.is_empty() {
+        vec!["low".into(), "medium".into(), "high".into()]
+    } else {
+        levels
+    }
+}
+
 pub(crate) fn reset_codex_in(codex_dir: &Path, backup_root: &Path) -> Result<String, String> {
     let cfg = codex_dir.join("config.toml");
     if cfg.is_file() {
@@ -224,8 +262,7 @@ impl Agent for CodexAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("codex")
-            || application_exists(&["Codex", "ChatGPT"])
+        command_exists("codex") || application_exists(&["Codex", "ChatGPT"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -247,6 +284,10 @@ impl Agent for CodexAgent {
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierNameList
     }
 
     fn default_ingress_protocol(&self) -> WireProtocol {
@@ -333,10 +374,8 @@ impl Agent for CodexAgent {
                 mods.push("text".into());
             }
             m["input_modalities"] = json!(mods);
-            let levels: Vec<String> = match spec {
-                Some(s) if !s.reasoning_levels.is_empty() => s.reasoning_levels.clone(),
-                _ => vec!["low".into(), "medium".into(), "high".into()],
-            };
+            let levels =
+                projected_reasoning_levels(ctx, &format!("{}::{}", b.sub_id, b.model_id), spec);
             let r_levels: Vec<Value> = levels
                 .iter()
                 .map(|l| json!({"effort": l, "description": format!("Reasoning effort: {}", l)}))
@@ -473,6 +512,160 @@ impl Agent for CodexAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::codex::CodexUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::codex::CodexUsageSource::default(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount};
+    use crate::tests::TempHomeGuard;
+    use std::collections::BTreeMap;
+
+    fn fixture(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (AgentConfigPlan, Vec<SubscriptionAccount>, AgentBinding) {
+        let binding = AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        };
+        let mut plan = AgentConfigPlan {
+            agent_id: "codex".into(),
+            enabled: true,
+            route_mode: mode.into(),
+            gateway_port: 18080,
+            bindings: vec![binding.clone()],
+            default_binding: binding.clone(),
+            lock_auxiliary_model: false,
+            env: Default::default(),
+            thinking_auto_map: false,
+            thinking_level_mappings: BTreeMap::from([(
+                "sub::model".into(),
+                mappings
+                    .iter()
+                    .map(|(tier, option)| (tier.to_string(), option.to_string()))
+                    .collect(),
+            )]),
+        };
+        if mappings.is_empty() {
+            plan.thinking_level_mappings.clear();
+        }
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            provider_id: "custom".into(),
+            name: "Sub".into(),
+            endpoint: "https://example.com/v1".into(),
+            api_key: "sk-test".into(),
+            models: vec![ModelSpec::new("model", 128, 8, &["text"], levels)],
+            ..Default::default()
+        };
+        (plan, vec![sub], binding)
+    }
+
+    #[test]
+    fn codex_proxy_writes_connected_harness_tiers_as_identity() {
+        let (plan, subs, _) = fixture(
+            "proxy",
+            &["none", "low", "high", "max"],
+            &[("off", "none"), ("low", "max"), ("high", "low")],
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_reasoning_levels(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["none", "low", "high"]
+        );
+        assert_eq!(
+            CodexAgent.thinking_projection(),
+            ThinkingProjection::TierNameList
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "modelswitcher-codex-projection-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _guard = TempHomeGuard::set(&dir);
+        CodexAgent.setup(&ctx).unwrap();
+        let catalog: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(".codex/modelswitcher-model-catalog.json")).unwrap(),
+        )
+        .unwrap();
+        let efforts: Vec<&str> = catalog["models"][0]["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["effort"].as_str().unwrap())
+            .collect();
+        assert_eq!(efforts, vec!["none", "low", "high"]);
+        assert_eq!(catalog["models"][0]["default_reasoning_level"], "high");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn codex_direct_non_identity_falls_back_without_failing_setup() {
+        let (plan, subs, _) = fixture("direct", &["none", "low", "high", "max"], &[("low", "max")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_reasoning_levels(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["none", "low", "high", "max"]
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "modelswitcher-codex-direct-projection-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _guard = TempHomeGuard::set(&dir);
+        CodexAgent.setup(&ctx).unwrap();
+        let catalog: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(".codex/modelswitcher-model-catalog.json")).unwrap(),
+        )
+        .unwrap();
+        let efforts: Vec<&str> = catalog["models"][0]["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["effort"].as_str().unwrap())
+            .collect();
+        assert_eq!(efforts, vec!["none", "low", "high", "max"]);
+    }
+
+    #[test]
+    fn codex_off_only_and_native_fallback_use_native_shapes() {
+        let (plan, subs, _) = fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_reasoning_levels(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["none"]
+        );
+
+        let (plan, subs, _) = fixture("direct", &["low", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_reasoning_levels(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["low", "high"]
+        );
+        assert_eq!(
+            projected_reasoning_levels(&ctx, "sub::model", None),
+            vec!["low", "medium", "high"]
+        );
     }
 }

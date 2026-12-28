@@ -1,5 +1,6 @@
 //! Model capability normalization and the OpenCode model descriptor.
 
+use crate::agents::thinking::ProjectionPlan;
 use crate::model::ModelSpec;
 use serde_json::{json, Map, Value};
 
@@ -82,7 +83,10 @@ pub(crate) fn nearest_reasoning_level<'a>(target: &str, levels: &'a [String]) ->
         .filter(|l| l.as_str() != "none" && reasoning_level_rank(l).is_some())
         .collect();
     if candidates.is_empty() {
-        return levels.iter().find(|l| l.as_str() == "none").map(String::as_str);
+        return levels
+            .iter()
+            .find(|l| l.as_str() == "none")
+            .map(String::as_str);
     }
     let target_rank = reasoning_level_rank(target).unwrap_or(0);
     candidates
@@ -139,4 +143,47 @@ pub fn model_spec_to_opencode(spec: Option<&ModelSpec>, fallback_name: &str) -> 
     }
     obj.insert("capabilities".into(), Value::Object(caps));
     Value::Object(obj)
+}
+
+/// Apply a binding's thinking projection without changing the native-fallback
+/// descriptor used by callers that do not project mappings.
+pub fn model_spec_to_opencode_projected(
+    spec: Option<&ModelSpec>,
+    fallback_name: &str,
+    projection: ProjectionPlan,
+    proxy: bool,
+) -> Value {
+    let mut obj = model_spec_to_opencode(spec, fallback_name);
+    let Some(model) = obj.as_object_mut() else {
+        return obj;
+    };
+    let supported = match projection {
+        ProjectionPlan::Map(entries) => {
+            let variants: Vec<Value> = entries
+                .iter()
+                .map(|entry| {
+                    let wire = if proxy {
+                        entry.tier_id.as_str()
+                    } else {
+                        entry.option_id.as_str()
+                    };
+                    json!({
+                        "id": entry.tier_id,
+                        "settings": { "reasoningEffort": wire },
+                    })
+                })
+                .collect();
+            model.insert("variants".into(), Value::Array(variants));
+            true
+        }
+        ProjectionPlan::OffOnly => {
+            model.remove("variants");
+            false
+        }
+        ProjectionPlan::NativeFallback | ProjectionPlan::Invalid(_) => return obj,
+    };
+    if let Some(capabilities) = model.get_mut("capabilities").and_then(Value::as_object_mut) {
+        capabilities.insert("reasoning".into(), json!({ "supported": supported }));
+    }
+    obj
 }

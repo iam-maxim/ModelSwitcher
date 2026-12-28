@@ -12,18 +12,35 @@ use crate::model::AgentBinding;
 use crate::state::AppState;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThinkingSaveResult {
+    pub saved: bool,
+    pub applied: bool,
+    pub message: String,
+    pub errors: Vec<String>,
+}
+
+fn refresh_thinking_agent(app: &AppState, plan: &crate::model::AgentConfigPlan) -> Vec<String> {
+    if !plan.enabled {
+        return Vec::new();
+    }
+    setup_copy(app, &plan.agent_id, plan)
+        .map(|_| Vec::new())
+        .unwrap_or_else(|error| vec![error])
+}
+
 pub fn toggle_agent_enabled(app: &AppState, agent_id: &str) -> Result<String, String> {
     let name = agents::agent_by_id(agent_id)
         .map(|a| a.display_name)
         .unwrap_or_else(|| agent_id.to_string());
     // Enable/disable is device-local state, so it never marks the cloud sync
     // payload dirty.
-    let Some((plan, previous_enabled)) =
-        edit_and_save_plan(app, agent_id, false, |_subs, p| {
-            let previous = p.enabled;
-            p.enabled = !p.enabled;
-            Ok(Some(previous))
-        })?
+    let Some((plan, previous_enabled)) = edit_and_save_plan(app, agent_id, false, |_subs, p| {
+        let previous = p.enabled;
+        p.enabled = !p.enabled;
+        Ok(Some(previous))
+    })?
     else {
         return Ok(String::new());
     };
@@ -195,45 +212,42 @@ pub fn toggle_model_binding(
                 .map(|m| m.display_name_for_user().to_string())
         })
         .unwrap_or_else(|| model_id.to_string());
-    let Some((plan, (undo, is_remove))) =
-        edit_and_save_plan(app, agent_id, true, |subs, p| {
-            let valid_target = subs
-                .iter()
-                .find(|s| s.id == sub_id)
-                .is_some_and(|s| s.models.iter().any(|m| m.id == model_id));
-            let undo = (p.bindings.clone(), p.default_binding.clone());
-            let pos = p
-                .bindings
-                .iter()
-                .position(|b| b.sub_id == sub_id && b.model_id == model_id);
-            let is_remove = pos.is_some();
-            match pos {
-                Some(i) => {
-                    p.bindings.remove(i);
-                    // 级联清理该绑定的思考档位映射，避免残留孤儿条目。
-                    p.thinking_level_mappings
-                        .remove(&format!("{}::{}", sub_id, model_id));
-                    if p.default_binding.sub_id == sub_id
-                        && p.default_binding.model_id == model_id
-                    {
-                        p.default_binding = p.bindings.first().cloned().unwrap_or_default();
-                    }
-                }
-                None => {
-                    if !valid_target {
-                        return Err("目标订阅或模型不存在".into());
-                    }
-                    p.bindings.push(AgentBinding {
-                        sub_id: sub_id.to_string(),
-                        model_id: model_id.to_string(),
-                    });
+    let Some((plan, (undo, is_remove))) = edit_and_save_plan(app, agent_id, true, |subs, p| {
+        let valid_target = subs
+            .iter()
+            .find(|s| s.id == sub_id)
+            .is_some_and(|s| s.models.iter().any(|m| m.id == model_id));
+        let undo = (p.bindings.clone(), p.default_binding.clone());
+        let pos = p
+            .bindings
+            .iter()
+            .position(|b| b.sub_id == sub_id && b.model_id == model_id);
+        let is_remove = pos.is_some();
+        match pos {
+            Some(i) => {
+                p.bindings.remove(i);
+                // 级联清理该绑定的思考档位映射，避免残留孤儿条目。
+                p.thinking_level_mappings
+                    .remove(&format!("{}::{}", sub_id, model_id));
+                if p.default_binding.sub_id == sub_id && p.default_binding.model_id == model_id {
+                    p.default_binding = p.bindings.first().cloned().unwrap_or_default();
                 }
             }
-            if p.default_binding.model_id.is_empty() && !p.bindings.is_empty() {
-                p.default_binding = p.bindings[0].clone();
+            None => {
+                if !valid_target {
+                    return Err("目标订阅或模型不存在".into());
+                }
+                p.bindings.push(AgentBinding {
+                    sub_id: sub_id.to_string(),
+                    model_id: model_id.to_string(),
+                });
             }
-            Ok(Some((undo, is_remove)))
-        })?
+        }
+        if p.default_binding.model_id.is_empty() && !p.bindings.is_empty() {
+            p.default_binding = p.bindings[0].clone();
+        }
+        Ok(Some((undo, is_remove)))
+    })?
     else {
         return Ok(String::new());
     };
@@ -256,11 +270,7 @@ pub fn toggle_model_binding(
 }
 
 /// Best-effort restore of the previous binding list after a config write failure.
-fn rollback_bindings(
-    app: &AppState,
-    agent_id: &str,
-    undo: (Vec<AgentBinding>, AgentBinding),
-) {
+fn rollback_bindings(app: &AppState, agent_id: &str, undo: (Vec<AgentBinding>, AgentBinding)) {
     let _ = edit_and_save_plan(app, agent_id, true, |_subs, p| {
         p.bindings = undo.0.clone();
         p.default_binding = undo.1.clone();
@@ -278,60 +288,107 @@ pub fn set_thinking_level_mappings(
     app: &AppState,
     agent_id: &str,
     mappings: BTreeMap<String, BTreeMap<String, String>>,
-) -> Result<String, String> {
+) -> Result<ThinkingSaveResult, String> {
     let agent = agents::registry().get(agent_id).ok_or("未知 Agent")?;
     let tiers = agent.thinking_tiers();
     if tiers.is_empty() {
         return Err("该 Agent 不支持思考档位映射".into());
     }
-    let plan = app.find_plan(agent_id).ok_or("未知 Agent")?;
-    let valid_tiers: std::collections::HashSet<&str> =
-        tiers.iter().map(|t| t.id.as_str()).collect();
-    let valid_bindings: std::collections::HashSet<String> = plan
-        .bindings
-        .iter()
-        .map(|b| format!("{}::{}", b.sub_id, b.model_id))
-        .collect();
+    let projection = agent.thinking_projection();
 
-    let mut cleaned: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for (binding_key, tier_map) in &mappings {
-        if !valid_bindings.contains(binding_key) {
-            continue; // 已解绑的模型：静默丢弃
-        }
-        let Some((sub_id, model_id)) = binding_key.split_once("::") else {
-            continue;
-        };
-        let Some(levels) = app.find_sub(sub_id).and_then(|sub| {
-            sub.models
+    match edit_and_save_plan(app, agent_id, true, move |subs, p| {
+        let valid_tiers: std::collections::HashSet<String> =
+            tiers.iter().map(|tier| tier.id.clone()).collect();
+        let valid_bindings: std::collections::HashSet<String> = p
+            .bindings
+            .iter()
+            .map(|b| format!("{}::{}", b.sub_id, b.model_id))
+            .collect();
+        let mut cleaned: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for (binding_key, tier_map) in &mappings {
+            if !valid_bindings.contains(binding_key) {
+                continue; // 已解绑的模型：静默丢弃
+            }
+            let Some((sub_id, model_id)) = binding_key.split_once("::") else {
+                continue;
+            };
+            let Some(levels) = subs
                 .iter()
-                .find(|m| m.id == model_id)
-                .map(|m| m.reasoning_levels.clone())
-        }) else {
-            continue;
-        };
-        let mut entry: BTreeMap<String, String> = BTreeMap::new();
-        for (tier_id, option_id) in tier_map {
-            if valid_tiers.contains(tier_id.as_str()) && levels.iter().any(|l| l == option_id) {
-                entry.insert(tier_id.clone(), option_id.clone());
+                .find(|sub| sub.id == sub_id)
+                .and_then(|sub| sub.models.iter().find(|model| model.id == model_id))
+                .map(|model| model.reasoning_levels.clone())
+            else {
+                continue;
+            };
+            let mut entry: BTreeMap<String, String> = BTreeMap::new();
+            for (tier_id, option_id) in tier_map {
+                if valid_tiers.contains(tier_id.as_str()) && levels.iter().any(|l| l == option_id) {
+                    entry.insert(tier_id.clone(), option_id.clone());
+                }
+            }
+            if !entry.is_empty() {
+                cleaned.insert(binding_key.clone(), entry);
             }
         }
-        if !entry.is_empty() {
-            cleaned.insert(binding_key.clone(), entry);
-        }
-    }
 
-    match edit_and_save_plan(app, agent_id, true, move |_subs, p| {
+        if matches!(
+            projection,
+            crate::agents::ThinkingProjection::TierValueMap
+                | crate::agents::ThinkingProjection::TierNameList
+                | crate::agents::ThinkingProjection::AliasCap
+        ) {
+            let mut validation_plan = p.clone();
+            validation_plan.thinking_auto_map = false;
+            validation_plan.thinking_level_mappings = cleaned.clone();
+            for binding_key in cleaned.keys() {
+                crate::agents::projection_plan_for_binding(
+                    &validation_plan,
+                    subs,
+                    &tiers,
+                    binding_key,
+                    projection,
+                )?;
+            }
+        }
+
         if p.thinking_level_mappings == cleaned {
             return Ok(None);
         }
         p.thinking_level_mappings = cleaned;
         Ok(Some(()))
     })? {
-        None => Ok(String::new()),
-        Some(_) => Ok(super::common::with_refreshed_agents(
-            app,
-            "✓ 已保存思考档位映射".to_string(),
-        )),
+        None => {
+            let plan = app.find_plan(agent_id).ok_or("未知 Agent")?;
+            let errors = refresh_thinking_agent(app, &plan);
+            let applied = errors.is_empty();
+            Ok(ThinkingSaveResult {
+                saved: false,
+                applied,
+                message: if applied {
+                    String::new()
+                } else {
+                    "思考档位映射未变化，但 Harness 配置应用失败".to_string()
+                },
+                errors,
+            })
+        }
+        Some((plan, _)) => {
+            let errors = refresh_thinking_agent(app, &plan);
+            let applied = errors.is_empty();
+            let message = if !plan.enabled {
+                "✓ 已保存思考档位映射（启用 Agent 后生效）".to_string()
+            } else if applied {
+                "✓ 已保存并应用思考档位映射".to_string()
+            } else {
+                "思考档位映射已保存，但 Harness 配置应用失败".to_string()
+            };
+            Ok(ThinkingSaveResult {
+                saved: true,
+                applied,
+                message,
+                errors,
+            })
+        }
     }
 }
 
@@ -339,22 +396,37 @@ pub fn set_thinking_auto_map(
     app: &AppState,
     agent_id: &str,
     enabled: bool,
-) -> Result<String, String> {
+) -> Result<ThinkingSaveResult, String> {
     let agent = agents::registry().get(agent_id).ok_or("未知 Agent")?;
     if agent.thinking_tiers().is_empty() {
         return Err("该 Agent 不支持思考档位映射".into());
     }
-    edit_and_save_plan(app, agent_id, true, move |_subs, plan| {
+    let saved = edit_and_save_plan(app, agent_id, true, move |_subs, plan| {
         if plan.thinking_auto_map == enabled {
             return Ok(None);
         }
         plan.thinking_auto_map = enabled;
         Ok(Some(()))
     })?;
-    Ok(if enabled {
+    let changed = saved.is_some();
+    let plan = match saved {
+        Some((plan, _)) => plan,
+        None => app.find_plan(agent_id).ok_or("未知 Agent")?,
+    };
+    let errors = refresh_thinking_agent(app, &plan);
+    let applied = errors.is_empty();
+    let message = if !applied {
+        "自动映射设置已保存，但 Harness 配置应用失败".to_string()
+    } else if enabled {
         "✓ 已开启自动映射思考档位".to_string()
     } else {
         "✓ 已关闭自动映射思考档位，可手动设置".to_string()
+    };
+    Ok(ThinkingSaveResult {
+        saved: changed,
+        applied,
+        message,
+        errors,
     })
 }
 
@@ -440,7 +512,12 @@ pub fn toggle_all_models_for_sub(
                     p.default_binding = p.bindings.first().cloned().unwrap_or_default();
                 }
             }
-            Ok(Some((undo, sub.name.clone(), sub.models.len(), is_select_all)))
+            Ok(Some((
+                undo,
+                sub.name.clone(),
+                sub.models.len(),
+                is_select_all,
+            )))
         })?
     else {
         return Ok(String::new());

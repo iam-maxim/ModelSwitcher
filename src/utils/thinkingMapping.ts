@@ -152,35 +152,6 @@ export function serializeMappings(mappings: MappingItem[]): ThinkingLevelMapping
   return result;
 }
 
-/**
- * 智能推荐：遍历所有模型与档位组合，选取权重距离最小的原生档位。
- * 等距时选择权重更低的一项，保证结果确定且更保守。
- */
-export function buildRecommendedMappings(
-  models: ModelThinkingSchema[],
-  tiers: ThinkingTier[]
-): MappingItem[] {
-  const result: MappingItem[] = [];
-  for (const model of models) {
-    for (const tier of tiers) {
-      if (model.options.length === 0) continue;
-      let best = model.options[0];
-      for (const option of model.options) {
-        const optionDistance = Math.abs(option.weight - tier.targetWeight);
-        const bestDistance = Math.abs(best.weight - tier.targetWeight);
-        if (
-          optionDistance < bestDistance ||
-          (optionDistance === bestDistance && option.weight < best.weight)
-        ) {
-          best = option;
-        }
-      }
-      result.push({ bindingKey: model.bindingKey, optionId: best.id, tierId: tier.id });
-    }
-  }
-  return result;
-}
-
 /** 生成两端水平切入的闭合三次贝塞尔桑基流带。 */
 export function buildRibbonPath(
   x1: number,

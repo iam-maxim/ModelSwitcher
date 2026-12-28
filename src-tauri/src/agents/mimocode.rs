@@ -5,8 +5,8 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    command_exists, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
-    PlanCtx,
+    canonical_thinking_tiers, command_exists, endpoint_for_sub, projection_plan_for_binding,
+    protocol_for_sub, Agent, AgentDescriptor, PlanCtx, ProjectionPlan, ThinkingProjection,
 };
 use crate::model::{AgentBinding, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -61,6 +61,51 @@ fn choose_default<'a>(ctx: &'a PlanCtx<'a>, ordered: &'a [AgentBinding]) -> &'a 
         .unwrap_or(&ordered[0])
 }
 
+fn projection_for(ctx: &PlanCtx<'_>, binding: &AgentBinding) -> ProjectionPlan {
+    let key = format!("{}::{}", binding.sub_id, binding.model_id);
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &canonical_thinking_tiers(),
+        &key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid)
+}
+
+fn apply_projection(model: &mut Map<String, Value>, projection: ProjectionPlan, proxy: bool) {
+    match projection {
+        ProjectionPlan::Map(entries) => {
+            let mut variants = Map::new();
+            for entry in entries {
+                let wire = if proxy {
+                    &entry.tier_id
+                } else {
+                    &entry.option_id
+                };
+                variants.insert(entry.tier_id.clone(), json!({ "reasoningEffort": wire }));
+            }
+            if !variants.is_empty() {
+                model.insert("variants".into(), Value::Object(variants));
+            }
+        }
+        ProjectionPlan::OffOnly => {
+            let wire = if proxy { "off" } else { "none" };
+            model.insert(
+                "variants".into(),
+                json!({ "off": { "reasoningEffort": wire } }),
+            );
+        }
+        ProjectionPlan::NativeFallback => {}
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.mimocode",
+                &format!("思考档位投影回退到原生档位: {reason}"),
+            );
+        }
+    }
+}
+
 struct Prepared {
     base_url: String,
     api_key: String,
@@ -109,7 +154,10 @@ fn prepare(ctx: &PlanCtx<'_>) -> Result<Prepared, String> {
                         .to_string(),
                 )
             });
-        models.insert(exposed_id.clone(), json!({ "name": display }));
+        let mut model = Map::new();
+        model.insert("name".into(), json!(display));
+        apply_projection(&mut model, projection_for(ctx, binding), proxy);
+        models.insert(exposed_id.clone(), Value::Object(model));
         if binding.sub_id == default_binding.sub_id && binding.model_id == default_binding.model_id
         {
             default_model = format!("modelswitcher/{exposed_id}");
@@ -210,6 +258,10 @@ impl Agent for MimoCodeAgent {
         }
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
+    }
+
     fn preview_config(&self, ctx: &PlanCtx<'_>) -> String {
         render(ctx).unwrap_or_else(|err| err)
     }
@@ -239,7 +291,9 @@ impl Agent for MimoCodeAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::mimocode::MimoCodeUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::mimocode::MimoCodeUsageSource::default(),
+        ))
     }
 }
 
@@ -281,7 +335,40 @@ mod tests {
         }
     }
 
-    fn make_plan(mode: &str, bindings: Vec<AgentBinding>, default: AgentBinding) -> AgentConfigPlan {
+    fn manual_plan(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (SubscriptionAccount, AgentBinding, AgentConfigPlan) {
+        let mut sub = sub(
+            "chat",
+            "openai-completions",
+            "https://chat.example/v1",
+            "sk-chat",
+            "mimo-model",
+        );
+        sub.models[0].reasoning_levels = levels.iter().map(|level| (*level).into()).collect();
+        let binding = AgentBinding {
+            sub_id: "chat".into(),
+            model_id: "mimo-model".into(),
+        };
+        let mut plan = make_plan(mode, vec![binding.clone()], binding.clone());
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "chat::mimo-model".into(),
+            mappings
+                .iter()
+                .map(|(tier, option)| ((*tier).into(), (*option).into()))
+                .collect(),
+        );
+        (sub, binding, plan)
+    }
+
+    fn make_plan(
+        mode: &str,
+        bindings: Vec<AgentBinding>,
+        default: AgentBinding,
+    ) -> AgentConfigPlan {
         AgentConfigPlan {
             agent_id: "mimocode".into(),
             enabled: true,
@@ -414,5 +501,98 @@ mod tests {
         let err = MimoCodeAgent.sync_mcp(&[]).unwrap_err();
         assert!(err.contains("MCP"));
         assert!(MimoCodeAgent.scan_mcp().is_empty());
+    }
+
+    #[test]
+    fn harness_mimocode_projects_only_connected_tiers() {
+        for mode in ["direct", "proxy"] {
+            let dir = temp_home(&format!("projection-{mode}"));
+            let _guard = TempHomeGuard::set(&dir);
+            let (sub, _binding, plan) = manual_plan(
+                mode,
+                &["none", "low", "high", "max"],
+                &[("off", "none"), ("low", "high"), ("high", "low")],
+            );
+            let ctx = PlanCtx {
+                plan: &plan,
+                subscriptions: std::slice::from_ref(&sub),
+            };
+            MimoCodeAgent.setup(&ctx).unwrap();
+            let value = crate::agents::config_io::read_jsonc_strict(
+                &dir.join(".config/mimocode/mimocode.jsonc"),
+            )
+            .unwrap();
+            let variants = value["provider"]["modelswitcher"]["models"]["mimo-model"]["variants"]
+                .as_object()
+                .unwrap();
+            assert_eq!(variants.len(), 3);
+            assert!(!variants.contains_key("max"));
+            assert_eq!(
+                variants["low"]["reasoningEffort"],
+                if mode == "proxy" { "low" } else { "high" }
+            );
+            assert_eq!(
+                variants["high"]["reasoningEffort"],
+                if mode == "proxy" { "high" } else { "low" }
+            );
+            assert_eq!(
+                variants["off"]["reasoningEffort"],
+                if mode == "proxy" { "off" } else { "none" }
+            );
+        }
+    }
+
+    #[test]
+    fn harness_mimocode_off_only_and_native_fallback() {
+        for mode in ["direct", "proxy"] {
+            let dir = temp_home(&format!("off-{mode}"));
+            let _guard = TempHomeGuard::set(&dir);
+            let (sub, _binding, plan) = manual_plan(mode, &["none"], &[("off", "none")]);
+            let ctx = PlanCtx {
+                plan: &plan,
+                subscriptions: std::slice::from_ref(&sub),
+            };
+            MimoCodeAgent.setup(&ctx).unwrap();
+            let path = dir.join(".config/mimocode/mimocode.jsonc");
+            let value = crate::agents::config_io::read_jsonc_strict(&path).unwrap();
+            assert_eq!(
+                value["provider"]["modelswitcher"]["models"]["mimo-model"]["variants"],
+                json!({ "off": { "reasoningEffort": if mode == "proxy" { "off" } else { "none" } } })
+            );
+
+            let (sub, _binding, plan) = manual_plan(mode, &["none", "high"], &[]);
+            let ctx = PlanCtx {
+                plan: &plan,
+                subscriptions: std::slice::from_ref(&sub),
+            };
+            MimoCodeAgent.setup(&ctx).unwrap();
+            let value = crate::agents::config_io::read_jsonc_strict(&path).unwrap();
+            assert!(value["provider"]["modelswitcher"]["models"]["mimo-model"]
+                .get("variants")
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn harness_mimocode_invalid_off_mapping_falls_back_to_native() {
+        let dir = temp_home("invalid");
+        let _guard = TempHomeGuard::set(&dir);
+        let (sub, _binding, plan) = manual_plan("direct", &["none", "high"], &[("off", "high")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        MimoCodeAgent.setup(&ctx).unwrap();
+        let value = crate::agents::config_io::read_jsonc_strict(
+            &dir.join(".config/mimocode/mimocode.jsonc"),
+        )
+        .unwrap();
+        assert!(value["provider"]["modelswitcher"]["models"]["mimo-model"]
+            .get("variants")
+            .is_none());
+        assert_eq!(
+            MimoCodeAgent.thinking_projection(),
+            ThinkingProjection::TierValueMap
+        );
     }
 }

@@ -6,8 +6,9 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub,
-    protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx,
+    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub, projection_plan_for_binding,
+    protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx, ProjectionPlan,
+    ThinkingProjection,
 };
 use crate::model::{AgentBinding, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -127,7 +128,10 @@ fn prepare(ctx: &PlanCtx<'_>) -> Result<RenderPlan, String> {
             endpoint_for_sub(sub, proto)
         };
         let (env_key, env_val) = if proxy {
-            (GATEWAY_ENV.to_string(), crate::gateway_auth::agent_gateway_token())
+            (
+                GATEWAY_ENV.to_string(),
+                crate::gateway_auth::agent_gateway_token(),
+            )
         } else {
             (
                 qwen_env_key(&binding.sub_id, &mut direct_keys),
@@ -145,6 +149,14 @@ fn prepare(ctx: &PlanCtx<'_>) -> Result<RenderPlan, String> {
         });
         if proto == WireProtocol::OpenAiResponses {
             entry["wireApi"] = json!("responses");
+        }
+        let efforts = projected_efforts(
+            ctx,
+            &format!("{}::{}", binding.sub_id, binding.model_id),
+            ctx.find_spec(&binding.sub_id, &binding.model_id),
+        );
+        if !efforts.is_empty() {
+            entry["capabilities"] = json!({"reasoning": {"efforts": efforts}});
         }
         entries.entry(provider_id(proto)).or_default().push(entry);
     }
@@ -168,6 +180,44 @@ fn prepare(ctx: &PlanCtx<'_>) -> Result<RenderPlan, String> {
         selected_type: auth_type(default_proto),
         model_name,
     })
+}
+
+fn projected_efforts(
+    ctx: &PlanCtx<'_>,
+    binding_key: &str,
+    spec: Option<&crate::model::ModelSpec>,
+) -> Vec<String> {
+    let native = spec
+        .map(|spec| normalize_reasoning_levels(&spec.reasoning_levels))
+        .unwrap_or_default();
+    let schema_efforts = |levels: Vec<String>| {
+        levels
+            .into_iter()
+            .filter(|level| matches!(level.as_str(), "low" | "medium" | "high" | "xhigh" | "max"))
+            .collect()
+    };
+    let projection = projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &QwenAgent.thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierNameList,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid);
+    match projection {
+        ProjectionPlan::Map(entries) => {
+            schema_efforts(entries.into_iter().map(|entry| entry.tier_id).collect())
+        }
+        ProjectionPlan::OffOnly => Vec::new(),
+        ProjectionPlan::NativeFallback => schema_efforts(native),
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.qwen",
+                &format!("思考档位投影回退到原生档位: {}", reason),
+            );
+            schema_efforts(native)
+        }
+    }
 }
 
 fn strip_prefix(obj: &CstObject, prefix: &str) {
@@ -309,6 +359,19 @@ impl Agent for QwenAgent {
         }
     }
 
+    // ---- Thinking tiers ----
+
+    fn thinking_tiers(&self) -> Vec<crate::agents::HarnessThinkingTier> {
+        crate::agents::canonical_thinking_tiers()
+            .into_iter()
+            .filter(|tier| tier.id != "minimal")
+            .collect()
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierNameList
+    }
+
     fn preview_config(&self, ctx: &PlanCtx<'_>) -> String {
         render(ctx).unwrap_or_else(|err| err)
     }
@@ -351,7 +414,9 @@ impl Agent for QwenAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::qwen::QwenUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::qwen::QwenUsageSource::default(),
+        ))
     }
 }
 
@@ -360,6 +425,7 @@ mod tests {
     use super::*;
     use crate::model::{AgentConfigPlan, ModelSpec, SubscriptionAccount};
     use crate::tests::TempHomeGuard;
+    use std::collections::BTreeMap;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
@@ -593,5 +659,115 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
         assert!(value["mcpServers"].get("remote").is_none());
         assert_eq!(value["mcpServers"]["mine"]["command"], "user-mcp");
+    }
+
+    fn projection_fixture(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (AgentConfigPlan, Vec<SubscriptionAccount>) {
+        let binding = AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        };
+        let mut plan = plan(mode, vec![binding.clone()], binding);
+        plan.thinking_auto_map = false;
+        if !mappings.is_empty() {
+            plan.thinking_level_mappings = BTreeMap::from([(
+                "sub::model".into(),
+                mappings
+                    .iter()
+                    .map(|(tier, option)| (tier.to_string(), option.to_string()))
+                    .collect(),
+            )]);
+        }
+        let mut sub = sub(
+            "sub",
+            "openai-completions",
+            "https://example.com/v1",
+            "sk-test",
+            "model",
+        );
+        sub.models[0].reasoning_levels = levels.iter().map(|level| level.to_string()).collect();
+        (plan, vec![sub])
+    }
+
+    #[test]
+    fn qwen_proxy_writes_only_schema_supported_connected_efforts() {
+        let (plan, subs) = projection_fixture(
+            "proxy",
+            &["none", "minimal", "low", "high", "max"],
+            &[
+                ("off", "none"),
+                ("minimal", "low"),
+                ("low", "max"),
+                ("high", "low"),
+            ],
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["low", "high"]
+        );
+        assert!(!QwenAgent
+            .thinking_tiers()
+            .iter()
+            .any(|tier| tier.id == "minimal"));
+        assert_eq!(
+            QwenAgent.thinking_projection(),
+            ThinkingProjection::TierNameList
+        );
+
+        let dir = temp_home("projection");
+        let _guard = TempHomeGuard::set(&dir);
+        QwenAgent.setup(&ctx).unwrap();
+        let value: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(".qwen/settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            value["modelProviders"]["modelswitcher"][0]["capabilities"]["reasoning"]["efforts"],
+            json!(["low", "high"])
+        );
+    }
+
+    #[test]
+    fn qwen_direct_non_identity_falls_back_to_schema_native_efforts() {
+        let (plan, subs) = projection_fixture(
+            "direct",
+            &["none", "minimal", "low", "high", "max"],
+            &[("low", "max")],
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["low", "high", "max"]
+        );
+    }
+
+    #[test]
+    fn qwen_off_only_and_native_fallback_omit_unrepresentable_levels() {
+        let (plan, subs) = projection_fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert!(projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")).is_empty());
+
+        let (plan, subs) = projection_fixture("direct", &["minimal", "low", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            vec!["low", "high"]
+        );
     }
 }

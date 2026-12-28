@@ -54,7 +54,7 @@ type SnapshotCtxT = {
   settings: Settings;
   centralSkillsDir: string;
   reload: () => Promise<void>;
-  run: (fn: () => Promise<string | void>, opts?: { refresh?: boolean }) => Promise<void>;
+  run: (fn: () => Promise<unknown>, opts?: { refresh?: boolean }) => Promise<void>;
 };
 
 const SnapshotCtx = createContext<SnapshotCtxT | null>(null);

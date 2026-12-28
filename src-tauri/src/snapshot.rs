@@ -20,7 +20,14 @@ fn mask_api_key(key: &str) -> String {
         return "••••••••".to_string();
     }
     let prefix: String = chars.iter().take(4).collect();
-    let suffix: String = chars.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let suffix: String = chars
+        .iter()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{prefix}••••{suffix}")
 }
 
@@ -107,57 +114,68 @@ pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
         }
         let is_oauth = s.is_oauth();
         let oauth_info = if is_oauth {
-            let (authenticated, status, email, name, sub_id_str, tier, exp, last_ref, last_err, has_rt, last_rl) =
-                if s.oauth_unavailable {
-                    (
-                        false,
-                        "unavailable",
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                        0i64,
-                        0i64,
-                        "本地 OAuth 凭据无法解密，请检查主密钥或重新登录".to_string(),
-                        false,
-                        0i64,
-                    )
-                } else if let Some(ref b) = s.oauth_credential {
-                    let st = if b.quarantined {
-                        "quarantined"
-                    } else if b.access_token.trim().is_empty() {
-                        "unauthenticated"
-                    } else {
-                        "authenticated"
-                    };
-                    (
-                        !b.quarantined && !b.access_token.trim().is_empty(),
-                        st,
-                        b.account_email.clone(),
-                        b.account_name.clone(),
-                        b.account_sub.clone(),
-                        b.subscription_tier.clone(),
-                        b.expires_at_ms,
-                        b.last_refresh_at_ms,
-                        b.last_error.clone(),
-                        !b.refresh_token.trim().is_empty(),
-                        b.last_rate_limited_at_ms,
-                    )
+            let (
+                authenticated,
+                status,
+                email,
+                name,
+                sub_id_str,
+                tier,
+                exp,
+                last_ref,
+                last_err,
+                has_rt,
+                last_rl,
+            ) = if s.oauth_unavailable {
+                (
+                    false,
+                    "unavailable",
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    0i64,
+                    0i64,
+                    "本地 OAuth 凭据无法解密，请检查主密钥或重新登录".to_string(),
+                    false,
+                    0i64,
+                )
+            } else if let Some(ref b) = s.oauth_credential {
+                let st = if b.quarantined {
+                    "quarantined"
+                } else if b.access_token.trim().is_empty() {
+                    "unauthenticated"
                 } else {
-                    (
-                        false,
-                        "unauthenticated",
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                        0i64,
-                        0i64,
-                        String::new(),
-                        false,
-                        0i64,
-                    )
+                    "authenticated"
                 };
+                (
+                    !b.quarantined && !b.access_token.trim().is_empty(),
+                    st,
+                    b.account_email.clone(),
+                    b.account_name.clone(),
+                    b.account_sub.clone(),
+                    b.subscription_tier.clone(),
+                    b.expires_at_ms,
+                    b.last_refresh_at_ms,
+                    b.last_error.clone(),
+                    !b.refresh_token.trim().is_empty(),
+                    b.last_rate_limited_at_ms,
+                )
+            } else {
+                (
+                    false,
+                    "unauthenticated",
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    0i64,
+                    0i64,
+                    String::new(),
+                    false,
+                    0i64,
+                )
+            };
             json!({
                 "authenticated": authenticated,
                 "status": status,
@@ -255,6 +273,7 @@ pub fn agents_model(app: &AppState) -> Vec<Value> {
             "lockAuxiliaryModel": plan.lock_auxiliary_model,
             "thinkingTiers": agent.thinking_tiers(),
             "thinkingForwardMode": agent.thinking_forward_mode(),
+            "thinkingProjection": agent.thinking_projection(),
             "thinkingLevelMappings": plan.thinking_level_mappings,
             "thinkingAutoMap": plan.thinking_auto_map,
             "env": crate::util::mask_secret_map(&json!(plan.env)),

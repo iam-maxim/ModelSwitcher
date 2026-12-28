@@ -8,12 +8,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use self::credentials::GATEWAY_API_KEY_ENV;
 use self::credentials::{
     restore_credentials_backup, strip_modelswitcher_credentials, update_credentials_yaml,
     write_atomic_owner_only, BACKUP_KEY_CREDS,
 };
-#[cfg(test)]
-use self::credentials::GATEWAY_API_KEY_ENV;
 use self::mcp::{build_mcp_block_yaml, scan_mcp_in, sync_mcp_at};
 use self::models::build_models_plan;
 use self::patch::{
@@ -22,12 +22,12 @@ use self::patch::{
 };
 use self::profiles::{
     restore_profiles_at, strip_managed_default_model_in_profile,
-    sync_existing_profiles_default_model, BACKUP_KEY_PROFILES,
+    sync_existing_profiles_default_model, validate_existing_profiles_default_effort,
+    BACKUP_KEY_PROFILES,
 };
 use crate::agents::config_io::{clear_agent_backups_in, remove_file_if_exists};
 use crate::agents::{
-    application_exists, command_exists, Agent, AgentDescriptor, PlanCtx,
-    ThinkingForwardMode,
+    application_exists, command_exists, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
 };
 use crate::model::WireProtocol;
 use crate::paths::{backups_dir, expand_home};
@@ -76,6 +76,7 @@ pub(crate) fn setup_dsh_at(
     backup_root: &Path,
 ) -> Result<String, String> {
     let built = build_models_plan(ctx);
+    validate_existing_profiles_default_effort(home, built.default_supported_tiers.as_ref())?;
     let creds_path = home.join(".credentials.yaml");
     let has_managed_creds = !built.managed_creds.is_empty();
     let creds_exist = creds_path.is_file();
@@ -89,7 +90,12 @@ pub(crate) fn setup_dsh_at(
         };
         let next_creds = update_credentials_yaml(&existing_creds, &built.managed_creds)?;
         if creds_exist {
-            ensure_backup_named(backup_root, BACKUP_KEY_CREDS, ".credentials.yaml", &creds_path);
+            ensure_backup_named(
+                backup_root,
+                BACKUP_KEY_CREDS,
+                ".credentials.yaml",
+                &creds_path,
+            );
         }
         match next_creds {
             Some(content) => write_atomic_owner_only(&creds_path, content.as_bytes())?,
@@ -108,12 +114,24 @@ pub(crate) fn setup_dsh_at(
     } else {
         String::new()
     };
-    ensure_backup_named(backup_root, BACKUP_KEY_PATCH, "cordis.patch.yml", &patch_path);
-    let next_patch = upsert_managed_block(&existing_patch, MODELS_START, MODELS_END, &built.block_yaml);
+    ensure_backup_named(
+        backup_root,
+        BACKUP_KEY_PATCH,
+        "cordis.patch.yml",
+        &patch_path,
+    );
+    let next_patch =
+        upsert_managed_block(&existing_patch, MODELS_START, MODELS_END, &built.block_yaml);
     write_patch_text(&patch_path, &next_patch)?;
 
     if let Some((def_provider, def_model)) = built.default_pair {
-        sync_existing_profiles_default_model(home, backup_root, &def_provider, &def_model)?;
+        sync_existing_profiles_default_model(
+            home,
+            backup_root,
+            &def_provider,
+            &def_model,
+            built.default_supported_tiers.as_ref(),
+        )?;
     }
 
     Ok(format!("已写入 {}", patch_path.display()))
@@ -128,8 +146,12 @@ pub(crate) fn restore_dsh_at(home: &Path, backup_root: &Path) -> Result<(), Stri
     }
 
     let patch_path = home.join("cordis.patch.yml");
-    if !restore_backup_plain(backup_root, BACKUP_KEY_PATCH, "cordis.patch.yml", &patch_path)?
-        && patch_path.is_file()
+    if !restore_backup_plain(
+        backup_root,
+        BACKUP_KEY_PATCH,
+        "cordis.patch.yml",
+        &patch_path,
+    )? && patch_path.is_file()
     {
         let existing = fs::read_to_string(&patch_path)
             .map_err(|e| format!("无法读取 {}：{}", patch_path.display(), e))?;
@@ -180,8 +202,7 @@ impl Agent for DshAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("dsh")
-            || application_exists(&["DeepSeek Harness"])
+        command_exists("dsh") || application_exists(&["DeepSeek Harness"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -210,6 +231,10 @@ impl Agent for DshAgent {
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    fn thinking_projection(&self) -> crate::agents::ThinkingProjection {
+        crate::agents::ThinkingProjection::TierValueMap
     }
 
     fn default_ingress_protocol(&self) -> WireProtocol {

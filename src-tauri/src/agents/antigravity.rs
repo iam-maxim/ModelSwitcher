@@ -1,7 +1,7 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, Agent, AgentDescriptor,
-    HarnessThinkingTier, PlanCtx, ThinkingForwardMode,
+    application_exists, command_exists, Agent, AgentDescriptor, HarnessThinkingTier, PlanCtx,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::WireProtocol;
 use crate::paths::{backups_dir, expand_home};
@@ -70,6 +70,10 @@ impl Agent for AntigravityAgent {
         ThinkingForwardMode::CanonicalPassthrough
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::GatewayOnly
+    }
+
     fn intercept_background_probes(&self, plan: Option<&crate::model::AgentConfigPlan>) -> bool {
         plan.is_some_and(|p| p.lock_auxiliary_model)
     }
@@ -113,15 +117,22 @@ impl Agent for AntigravityAgent {
             let display = info
                 .map(|v| v.display_name.as_str())
                 .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
-            // Antigravity 当前版本不支持自定义网关模型的思考等级选择，
-            // 不再写入任何 reasoning 能力字段，避免残留无效配置。
-            model_list.push(json!({
+            let mut model = json!({
                 "modelId": exposed_id,
                 "displayName": display,
                 "maxTokens": max_tokens,
                 "maxOutputTokens": max_out,
                 "supportsImages": supports_img
-            }));
+            });
+            // 自定义网关模型没有档位选择器；只声明是否支持思考，不虚构等级或预算字段。
+            if spec.is_some_and(|spec| {
+                normalize_reasoning_levels(&spec.reasoning_levels)
+                    .iter()
+                    .any(|level| level != "none")
+            }) {
+                model["supportsThinking"] = json!(true);
+            }
+            model_list.push(model);
         }
         let default_model_id = if !plan.default_binding.model_id.is_empty() {
             if is_proxy {
@@ -237,6 +248,81 @@ impl Agent for AntigravityAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::antigravity::AntigravityUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::antigravity::AntigravityUsageSource::default(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount};
+    use crate::tests::TempHomeGuard;
+
+    #[test]
+    fn antigravity_marks_reasoning_models_without_inventing_level_fields() {
+        let dir = std::env::temp_dir().join(format!(
+            "modelswitcher-antigravity-projection-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _guard = TempHomeGuard::set(&dir);
+        let bindings: Vec<AgentBinding> = ["reasoning", "off-only", "unknown"]
+            .into_iter()
+            .map(|model_id| AgentBinding {
+                sub_id: "sub".into(),
+                model_id: model_id.into(),
+            })
+            .collect();
+        let plan = AgentConfigPlan {
+            agent_id: "antigravity".into(),
+            enabled: true,
+            route_mode: "proxy".into(),
+            gateway_port: 18080,
+            default_binding: bindings[0].clone(),
+            bindings,
+            lock_auxiliary_model: false,
+            env: Default::default(),
+            thinking_auto_map: true,
+            thinking_level_mappings: Default::default(),
+        };
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            provider_id: "custom".into(),
+            name: "Sub".into(),
+            endpoint: "https://example.com/v1".into(),
+            api_key: "sk-test".into(),
+            models: vec![
+                ModelSpec::new("reasoning", 128, 8, &["text"], &["none", "low", "high"]),
+                ModelSpec::new("off-only", 128, 8, &["text"], &["none"]),
+                ModelSpec::new("unknown", 128, 8, &["text"], &[]),
+            ],
+            ..Default::default()
+        };
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        let value: Value = serde_json::from_str(&AntigravityAgent.preview_config(&ctx)).unwrap();
+        let models = value["models"]["list"].as_array().unwrap();
+        assert_eq!(models[0]["supportsThinking"], json!(true));
+        assert!(models[1].get("supportsThinking").is_none());
+        assert!(models[2].get("supportsThinking").is_none());
+        for model in models {
+            for field in [
+                "reasoningEfforts",
+                "supportedEfforts",
+                "thinkingBudget",
+                "maxEffort",
+            ] {
+                assert!(model.get(field).is_none(), "unsupported field: {field}");
+            }
+        }
+        assert_eq!(
+            AntigravityAgent.thinking_projection(),
+            ThinkingProjection::GatewayOnly
+        );
     }
 }

@@ -11,8 +11,9 @@ mod tests;
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, command_exists,
-    endpoint_for_sub, protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx,
+    anthropic_endpoint_for_sub, application_exists, canonical_thinking_tiers, command_exists,
+    endpoint_for_sub, projection_plan_for_binding, protocol_for_sub, sanitize_ascii_slug, Agent,
+    AgentDescriptor, PlanCtx, ProjectedTier, ProjectionPlan, ThinkingProjection,
 };
 use crate::model::{AgentBinding, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -69,6 +70,7 @@ struct Group {
     api_key: String,
     sub_id: String,
     model_ids: Vec<String>,
+    model_bindings: Vec<AgentBinding>,
     holds_default: bool,
     default_model: String,
 }
@@ -151,6 +153,7 @@ fn build_groups(ctx: &PlanCtx<'_>) -> Result<Vec<Group>, String> {
         let key = format!("{proto:?}\n{base}\n{api_key}");
         if let Some(slot) = index.get(&key).copied() {
             groups[slot].model_ids.push(exposed_id.clone());
+            groups[slot].model_bindings.push(binding.clone());
             if holds_default {
                 groups[slot].holds_default = true;
                 groups[slot].default_model = exposed_id;
@@ -163,6 +166,7 @@ fn build_groups(ctx: &PlanCtx<'_>) -> Result<Vec<Group>, String> {
                 api_key,
                 sub_id: binding.sub_id.clone(),
                 model_ids: vec![exposed_id.clone()],
+                model_bindings: vec![binding.clone()],
                 holds_default,
                 default_model: if holds_default {
                     exposed_id
@@ -208,6 +212,159 @@ fn assign_ids(groups: &[Group]) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
+fn projection_for(ctx: &PlanCtx<'_>, binding: &AgentBinding) -> ProjectionPlan {
+    let key = format!("{}::{}", binding.sub_id, binding.model_id);
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &canonical_thinking_tiers(),
+        &key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid)
+}
+
+fn reasoning_level_spec(
+    entries: &[ProjectedTier],
+    proto: WireProtocol,
+    proxy: bool,
+) -> Result<Value, String> {
+    if entries.is_empty() {
+        return Err("思考档位投影为空".into());
+    }
+    let mut seen = HashSet::new();
+    for entry in entries {
+        if !matches!(
+            entry.tier_id.as_str(),
+            "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+        ) || !matches!(
+            entry.option_id.as_str(),
+            "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+        ) || !seen.insert(entry.tier_id.as_str())
+        {
+            return Err("思考档位投影包含未白名单化的档位或选项".into());
+        }
+    }
+    let values = Value::Array(
+        entries
+            .iter()
+            .map(|entry| Value::String(entry.tier_id.clone()))
+            .collect(),
+    );
+    let map = if proxy {
+        match proto {
+            WireProtocol::OpenAiChat => r#"{"reasoning_effort": reasoningLevel}"#,
+            WireProtocol::OpenAiResponses => r#"{"reasoning": {"effort": reasoningLevel}}"#,
+            WireProtocol::Anthropic => r#"{"output_config": {"effort": reasoningLevel}}"#,
+        }
+        .to_string()
+    } else {
+        let mut wire_map = serde_json::Map::new();
+        for entry in entries {
+            wire_map.insert(
+                entry.tier_id.clone(),
+                Value::String(entry.option_id.clone()),
+            );
+        }
+        let wire_map = serde_json::to_string(&wire_map)
+            .map_err(|error| format!("序列化 ZCode 思考档位映射失败：{error}"))?;
+        // 仅固定 CEL 模板；动态值来自上面的规范档位白名单与 JSON 序列化。
+        match proto {
+            WireProtocol::OpenAiChat => {
+                format!(r#"{{"reasoning_effort": {wire_map}[reasoningLevel]}}"#)
+            }
+            WireProtocol::OpenAiResponses => {
+                format!(r#"{{"reasoning": {{"effort": {wire_map}[reasoningLevel]}}}}"#)
+            }
+            WireProtocol::Anthropic => format!(
+                r#"{wire_map}[reasoningLevel] == "none" ? {{"thinking": {{"type": "disabled"}}}} : {{"output_config": {{"effort": {wire_map}[reasoningLevel]}}}}"#
+            ),
+        }
+    };
+    Ok(json!({ "values": values, "map": map }))
+}
+
+fn projected_reasoning(
+    ctx: &PlanCtx<'_>,
+    binding: &AgentBinding,
+    proto: WireProtocol,
+    proxy: bool,
+) -> Option<Value> {
+    let entries = match projection_for(ctx, binding) {
+        ProjectionPlan::Map(entries) => entries,
+        ProjectionPlan::OffOnly => vec![ProjectedTier {
+            tier_id: "off".into(),
+            option_id: "none".into(),
+        }],
+        ProjectionPlan::NativeFallback => return None,
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.zcode",
+                &format!("思考档位投影回退到原生档位: {reason}"),
+            );
+            return None;
+        }
+    };
+    match reasoning_level_spec(&entries, proto, proxy) {
+        Ok(value) => Some(value),
+        Err(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.zcode",
+                &format!("思考档位投影回退到原生档位: {reason}"),
+            );
+            None
+        }
+    }
+}
+
+fn model_rule(
+    ctx: &PlanCtx<'_>,
+    binding: &AgentBinding,
+    model_id: &str,
+    provider_id: &str,
+    proto: WireProtocol,
+    proxy: bool,
+) -> Option<Value> {
+    let reasoning = projected_reasoning(ctx, binding, proto, proxy)?;
+    let spec = ctx.find_spec(&binding.sub_id, &binding.model_id);
+    let context_window = spec
+        .map(|spec| i64::from(spec.context_limit_k).saturating_mul(1000))
+        .filter(|value| *value > 0)
+        .unwrap_or(200_000);
+    let max_output = spec
+        .map(|spec| i64::from(spec.max_output_tokens_k).saturating_mul(1000))
+        .filter(|value| *value > 0)
+        .unwrap_or(32_000);
+    let modalities = spec
+        .map(|spec| normalize_input_modalities(&spec.input_modalities))
+        .unwrap_or_default();
+    let supports_image = modalities.iter().any(|value| value == "image");
+    let supports_video = modalities.iter().any(|value| value == "video");
+    let supports_pdf = modalities.iter().any(|value| value == "pdf");
+    Some(json!({
+        "providerId": provider_id,
+        "modelId": model_id,
+        "config": {
+            "enabled": true,
+            "properties": {
+                "contextWindow": context_window,
+                "supportsJsonSchemaOutput": false,
+                "supportsNativeWebSearch": false,
+                "supportsMidConversationSystem": false,
+                "inputFormat": {
+                    "supportsImage": supports_image,
+                    "supportsVideo": supports_video,
+                    "supportsPdf": supports_pdf,
+                },
+            },
+            "optionSpecs": {
+                "maxOutputTokens": { "max": max_output },
+                "reasoningLevel": reasoning,
+            },
+        },
+    }))
+}
+
 fn load_root() -> Result<Value, String> {
     let path = expand_home(PROVIDER_FILE);
     if !path.exists() {
@@ -229,9 +386,23 @@ fn load_root() -> Result<Value, String> {
         }
     }
     match root.pointer("/config/providerConfigRules/providerRules") {
-        None | Some(Value::Array(_)) => Ok(root),
-        Some(_) => Err("providerRules 不是数组，已中止写入".into()),
+        None | Some(Value::Array(_)) => {}
+        Some(_) => return Err("providerRules 不是数组，已中止写入".into()),
     }
+    match root.pointer("/config/modelConfigRules") {
+        None | Some(Value::Object(_)) => {}
+        Some(_) => return Err("modelConfigRules 不是对象，已中止写入".into()),
+    }
+    for key in ["providerModelRules", "manualProviderModelRules"] {
+        match root
+            .pointer(&format!("/config/modelConfigRules/{key}"))
+            .map(|value| (key, value))
+        {
+            None | Some((_, Value::Array(_))) => {}
+            Some((key, _)) => return Err(format!("{key} 不是数组，已中止写入")),
+        }
+    }
+    Ok(root)
 }
 
 fn access_type(rule: &Value) -> Option<&str> {
@@ -246,6 +417,7 @@ struct Merged {
 fn merge(ctx: &PlanCtx<'_>) -> Result<Merged, String> {
     let groups = build_groups(ctx)?;
     let ids = assign_ids(&groups)?;
+    let proxy = ctx.plan.route_mode == "proxy";
     let mut root = load_root()?;
     let previous_selection = root
         .pointer("/config/defaultModelSelection")
@@ -256,6 +428,28 @@ fn merge(ctx: &PlanCtx<'_>) -> Result<Merged, String> {
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    let existing_model_rules = root
+        .pointer("/config/modelConfigRules/providerModelRules")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let existing_manual_rules = root
+        .pointer("/config/modelConfigRules/manualProviderModelRules")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    for rule in &existing_manual_rules {
+        let id = rule
+            .get("providerId")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if is_our_id(id) {
+            return Err(format!(
+                "已有 {id} 的 manualProviderModelRules，拒绝覆盖或生成重复模型规则"
+            ));
+        }
+    }
 
     for rule in &existing {
         let id = rule
@@ -283,6 +477,16 @@ fn merge(ctx: &PlanCtx<'_>) -> Result<Merged, String> {
         }
     }
 
+    let mut model_rules: Vec<Value> = existing_model_rules
+        .into_iter()
+        .filter(|rule| {
+            let id = rule
+                .get("providerId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            !is_our_id(id)
+        })
+        .collect();
     let mut selection = Value::Null;
     for (group, id) in groups.iter().zip(ids.iter()) {
         if is_reserved(id) || !is_our_id(id) {
@@ -297,6 +501,14 @@ fn merge(ctx: &PlanCtx<'_>) -> Result<Merged, String> {
                 "personalModelIds": group.model_ids,
             }
         }));
+        let mut seen_models = HashSet::new();
+        for (model_id, binding) in group.model_ids.iter().zip(&group.model_bindings) {
+            if seen_models.insert(model_id) {
+                if let Some(rule) = model_rule(ctx, binding, model_id, id, group.proto, proxy) {
+                    model_rules.push(rule);
+                }
+            }
+        }
         if group.holds_default {
             selection = json!({"providerId": id, "modelId": group.default_model});
         }
@@ -318,6 +530,19 @@ fn merge(ctx: &PlanCtx<'_>) -> Result<Merged, String> {
             .as_object_mut()
             .ok_or("providerConfigRules 不是对象，已中止写入")?;
         wrap_obj.insert("providerRules".into(), Value::Array(kept));
+    }
+    {
+        let wrap = config_obj
+            .entry("modelConfigRules")
+            .or_insert_with(|| json!({}));
+        let wrap_obj = wrap
+            .as_object_mut()
+            .ok_or("modelConfigRules 不是对象，已中止写入")?;
+        wrap_obj.insert("providerModelRules".into(), Value::Array(model_rules));
+        wrap_obj.insert(
+            "manualProviderModelRules".into(),
+            Value::Array(existing_manual_rules),
+        );
     }
     config_obj.insert("defaultModelSelection".into(), selection);
     Ok(Merged {
@@ -402,6 +627,25 @@ fn restore_provider() -> Result<(), String> {
         {
             wrap.insert("providerRules".into(), Value::Array(kept));
         }
+        if let Some(model_wrap) = config
+            .get_mut("modelConfigRules")
+            .and_then(|value| value.as_object_mut())
+        {
+            for key in ["providerModelRules", "manualProviderModelRules"] {
+                if let Some(rules) = model_wrap
+                    .get_mut(key)
+                    .and_then(|value| value.as_array_mut())
+                {
+                    rules.retain(|rule| {
+                        let id = rule
+                            .get("providerId")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("");
+                        !is_our_id(id)
+                    });
+                }
+            }
+        }
         match saved {
             Some(Value::Null) => {
                 if default_is_ours {
@@ -445,6 +689,10 @@ impl Agent for ZcodeAgent {
         }
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
+    }
+
     fn preview_config(&self, ctx: &PlanCtx<'_>) -> String {
         merge(ctx)
             .and_then(|merged| to_pretty(&merged.value))
@@ -485,6 +733,8 @@ impl Agent for ZcodeAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::zcode::ZcodeUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::zcode::ZcodeUsageSource::default(),
+        ))
     }
 }

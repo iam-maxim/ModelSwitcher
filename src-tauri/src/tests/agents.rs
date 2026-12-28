@@ -1,10 +1,10 @@
+use super::{PlanCtxHelper, TempHomeGuard};
 use crate::agents;
 use crate::icons;
 use crate::model::*;
 use crate::providers;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use super::{PlanCtxHelper, TempHomeGuard};
 
 #[test]
 fn agent_registry_has_unique_ids_valid_icons_and_quirks() {
@@ -64,7 +64,6 @@ fn agent_registry_has_unique_ids_valid_icons_and_quirks() {
     assert!(stepcode.descriptor().supports_multi_provider);
 }
 
-
 #[test]
 fn claude_desktop_preview_emits_effort_and_behaves_as() {
     // 静态 inferenceModels 条目需带 behavesAs（别名映射）与 maxEffort（档位数组），
@@ -113,10 +112,8 @@ fn claude_desktop_preview_emits_effort_and_behaves_as() {
     // 别名映射到目录里带 effort 档位的模型；使用 Auto 模式受支持且默认开启的型号，
     // 避免 claude-*-4-5 这类旧 ID 让 Desktop 判定 Auto 不可用。
     assert_eq!(m["behavesAs"], "claude-sonnet-5-5");
-    // Desktop 的条目 schema 里 maxEffort 只接受单个枚举值，写数组会触发
-    // "maxEffort dropped: not an accepted value" 警告；档位经 behavesAs 目录继承，
-    // 全局默认档位写顶层 defaultModelEffort。
-    assert!(m.get("maxEffort").is_none(), "entry maxEffort must stay absent: {:?}", m);
+    // 档位经 behavesAs 目录继承；maxEffort 是逐条目上限，用于隐藏高于映射集合的档位。
+    assert_eq!(m["maxEffort"], json!("max"));
     // 上游窗口 1000K：声明 1M 让别名跑满；prefer1m 让单条目直接用它，
     // 否则桌面端只多出一个名字带 1M 的次级条目，得用户手动选。
     assert_eq!(m["supports1m"], json!(true));
@@ -186,7 +183,10 @@ fn claude_desktop_preview_declares_1m_only_when_upstream_accepts_it() {
 
 #[test]
 fn claude_desktop_config_backup_omits_owned_mcp_entries() {
-    let dir = std::env::temp_dir().join(format!("modelswitcher-cd-mcp-backup-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "modelswitcher-cd-mcp-backup-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -230,7 +230,6 @@ fn claude_desktop_config_backup_omits_owned_mcp_entries() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
-
 
 // =========================================================================
 // Grok Build（grok-build）Agent 测试：TOML 生成、托管块剥离与 MCP 扫描
@@ -304,15 +303,26 @@ fn grok_build_agent_extension() {
         "proxy 模式应写入网关地址，got:\n{}",
         text
     );
-    assert!(text.contains("api_key = \"local-gateway-token\""), "got:\n{}", text);
+    assert!(
+        text.contains("api_key = \"local-gateway-token\""),
+        "got:\n{}",
+        text
+    );
     assert!(text.contains("context_window = 128000"), "got:\n{}", text);
-    assert!(text.contains("[models]"), "应生成默认模型表，got:\n{}", text);
+    assert!(
+        text.contains("[models]"),
+        "应生成默认模型表，got:\n{}",
+        text
+    );
     assert!(
         text.contains(r#"default = "modelswitcher-1-1""#),
         "默认模型应指向托管键，got:\n{}",
         text
     );
-    assert!(!text.contains("sk-secret"), "proxy 模式不应泄漏订阅 API Key");
+    assert!(
+        !text.contains("sk-secret"),
+        "proxy 模式不应泄漏订阅 API Key"
+    );
 }
 
 #[test]
@@ -332,15 +342,31 @@ model = "claude"
 url = "https://example.com/mcp"
 "#;
     let stripped = crate::agents::grok_build::strip_grok_managed_models(text);
-    assert!(!stripped.contains("modelswitcher-"), "应移除托管模型表：\n{}", stripped);
+    assert!(
+        !stripped.contains("modelswitcher-"),
+        "应移除托管模型表：\n{}",
+        stripped
+    );
     assert!(
         stripped.contains("default_reasoning_effort"),
         "应保留用户的 [models] 键：\n{}",
         stripped
     );
-    assert!(stripped.contains("[model.my-own]"), "应保留用户模型表：\n{}", stripped);
-    assert!(stripped.contains("[mcp_servers.user]"), "应保留用户 MCP：\n{}", stripped);
-    assert!(stripped.contains("# user comment"), "应保留注释：\n{}", stripped);
+    assert!(
+        stripped.contains("[model.my-own]"),
+        "应保留用户模型表：\n{}",
+        stripped
+    );
+    assert!(
+        stripped.contains("[mcp_servers.user]"),
+        "应保留用户 MCP：\n{}",
+        stripped
+    );
+    assert!(
+        stripped.contains("# user comment"),
+        "应保留注释：\n{}",
+        stripped
+    );
 }
 
 #[test]
@@ -365,7 +391,10 @@ fn grok_build_scan_mcp_parses_sections() {
     let scanned = gb.scan_mcp();
     assert_eq!(scanned.len(), 1, "got: {:?}", scanned);
     assert_eq!(scanned[0]["name"], json!("github"));
-    assert_eq!(scanned[0]["transport"], json!("npx -y @modelcontextprotocol/server-github"));
+    assert_eq!(
+        scanned[0]["transport"],
+        json!("npx -y @modelcontextprotocol/server-github")
+    );
     assert_eq!(scanned[0]["enabled"], json!(true));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -403,7 +432,11 @@ fn codex_mcp_sync_skips_existing_sections() {
     let merged = merged.text;
     assert_eq!(merged.matches("[mcp_servers.node_repl]").count(), 1);
     assert!(merged.contains("[mcp_servers.qt]"));
-    assert!(merged.contains("[mcp_servers.fs.env]"), "本地命令应写入 env：\n{}", merged);
+    assert!(
+        merged.contains("[mcp_servers.fs.env]"),
+        "本地命令应写入 env：\n{}",
+        merged
+    );
     assert!(merged.contains("API_KEY = \"x\""));
     // 同名外部条目只补 env，不覆盖 Codex 自己的启动命令
     assert!(merged.contains("command = \"node_repl.exe\""));
@@ -494,7 +527,6 @@ url = "https://example.com/mcp"
     assert!(out.contains("[projects.\"/tmp\"]"));
     assert!(out.contains("[mcp_servers.user]"));
 }
-
 
 #[test]
 fn pi_agent_extension() {
@@ -598,12 +630,8 @@ fn pi_agent_extension() {
         direct_val["providers"]["s1"]["baseUrl"],
         "https://api.chat.com/v1"
     );
-    assert_eq!(
-        direct_val["providers"]["s2"]["api"],
-        "openai-responses"
-    );
+    assert_eq!(direct_val["providers"]["s2"]["api"], "openai-responses");
 }
-
 
 #[test]
 fn all_agents_reset_to_factory_default_in_temp_dirs() {
@@ -620,7 +648,12 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     std::fs::create_dir_all(&empty).unwrap();
     agents::opencode::reset_opencode_in(&empty.join("oc"), &empty_bak).unwrap();
     agents::claude_code::reset_claude_code_in(&empty.join("cc/settings.json"), &empty_bak).unwrap();
-    agents::claude_desktop::reset_claude_desktop_in(&empty.join("cd1"), &empty.join("cd3"), &empty_bak).unwrap();
+    agents::claude_desktop::reset_claude_desktop_in(
+        &empty.join("cd1"),
+        &empty.join("cd3"),
+        &empty_bak,
+    )
+    .unwrap();
     agents::codex::reset_codex_in(&empty.join("codex"), &empty_bak).unwrap();
     agents::omp::reset_omp_in(&empty.join("omp"), &empty_bak).unwrap();
     agents::pi::reset_pi_in(&empty.join("pi"), &empty.join("pi_desk"), &empty_bak).unwrap();
@@ -639,20 +672,32 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     let oc = root.join("oc");
     std::fs::create_dir_all(&oc).unwrap();
     std::fs::write(oc.join("opencode.jsonc"), "{ \"providers\": {} }").unwrap();
-    std::fs::write(oc.join("opencode.json"), "{ \"providers\": { \"modelswitcher\": {} } }").unwrap();
+    std::fs::write(
+        oc.join("opencode.json"),
+        "{ \"providers\": { \"modelswitcher\": {} } }",
+    )
+    .unwrap();
     mk_bak("opencode", "opencode.json.orig");
     mk_bak("opencode_prompt", "AGENTS.md.orig");
     agents::opencode::reset_opencode_in(&oc, &backups).unwrap();
     assert!(!oc.join("opencode.jsonc").exists());
-    let oc_val: Value = serde_json::from_str(&std::fs::read_to_string(oc.join("opencode.json")).unwrap()).unwrap();
-    assert_eq!(oc_val, json!({ "$schema": "https://opencode.ai/config.json" }));
+    let oc_val: Value =
+        serde_json::from_str(&std::fs::read_to_string(oc.join("opencode.json")).unwrap()).unwrap();
+    assert_eq!(
+        oc_val,
+        json!({ "$schema": "https://opencode.ai/config.json" })
+    );
     assert!(!backups.join("opencode").exists());
     assert!(!backups.join("opencode_prompt").exists());
 
     // 2. Claude Code
     let cc_set = root.join("cc/settings.json");
     std::fs::create_dir_all(cc_set.parent().unwrap()).unwrap();
-    std::fs::write(&cc_set, "{ \"env\": { \"ANTHROPIC_BASE_URL\": \"http://127.0.0.1\" } }").unwrap();
+    std::fs::write(
+        &cc_set,
+        "{ \"env\": { \"ANTHROPIC_BASE_URL\": \"http://127.0.0.1\" } }",
+    )
+    .unwrap();
     mk_bak("claude", "settings.json.orig");
     agents::claude_code::reset_claude_code_in(&cc_set, &backups).unwrap();
     assert_eq!(std::fs::read_to_string(&cc_set).unwrap(), "{}\n");
@@ -663,9 +708,21 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     let cd_p3p = root.join("cd_p3p");
     std::fs::create_dir_all(cd_main.clone()).unwrap();
     std::fs::create_dir_all(cd_p3p.join("configLibrary")).unwrap();
-    std::fs::write(cd_main.join("claude_desktop_config.json"), r#"{"deploymentMode":"3p"}"#).unwrap();
-    std::fs::write(cd_p3p.join("claude_desktop_config.json"), r#"{"deploymentMode":"3p"}"#).unwrap();
-    std::fs::write(cd_p3p.join("configLibrary/00000000-0000-4000-8000-000000157210.json"), "{}").unwrap();
+    std::fs::write(
+        cd_main.join("claude_desktop_config.json"),
+        r#"{"deploymentMode":"3p"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        cd_p3p.join("claude_desktop_config.json"),
+        r#"{"deploymentMode":"3p"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        cd_p3p.join("configLibrary/00000000-0000-4000-8000-000000157210.json"),
+        "{}",
+    )
+    .unwrap();
     std::fs::write(
         cd_p3p.join("configLibrary/_meta.json"),
         r#"{"appliedId":"00000000-0000-4000-8000-000000157210","entries":[{"id":"00000000-0000-4000-8000-000000157210","name":"ModelSwitcher"},{"id":"user-1","name":"User"}]}"#,
@@ -673,10 +730,21 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     mk_bak("claude-desktop", "profile.orig");
     mk_bak("claude-desktop_main", "main.orig");
     agents::claude_desktop::reset_claude_desktop_in(&cd_main, &cd_p3p, &backups).unwrap();
-    assert_eq!(std::fs::read_to_string(cd_main.join("claude_desktop_config.json")).unwrap(), "{}\n");
-    assert_eq!(std::fs::read_to_string(cd_p3p.join("claude_desktop_config.json")).unwrap(), "{}\n");
-    assert!(!cd_p3p.join("configLibrary/00000000-0000-4000-8000-000000157210.json").exists());
-    let meta: Value = serde_json::from_str(&std::fs::read_to_string(cd_p3p.join("configLibrary/_meta.json")).unwrap()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(cd_main.join("claude_desktop_config.json")).unwrap(),
+        "{}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(cd_p3p.join("claude_desktop_config.json")).unwrap(),
+        "{}\n"
+    );
+    assert!(!cd_p3p
+        .join("configLibrary/00000000-0000-4000-8000-000000157210.json")
+        .exists());
+    let meta: Value = serde_json::from_str(
+        &std::fs::read_to_string(cd_p3p.join("configLibrary/_meta.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(meta["appliedId"], "user-1");
     assert_eq!(meta["entries"].as_array().unwrap().len(), 1);
     assert!(!backups.join("claude-desktop").exists());
@@ -689,13 +757,18 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     std::fs::write(
         codex.join("auth.json"),
         r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":"sk-x","tokens":{"access_token":"keep-me"}}"#,
-    ).unwrap();
+    )
+    .unwrap();
     mk_bak("codex", "config.toml.orig");
     mk_bak("codex_auth", "auth.json.orig");
     agents::codex::reset_codex_in(&codex, &backups).unwrap();
-    assert_eq!(std::fs::read_to_string(codex.join("config.toml")).unwrap(), "");
+    assert_eq!(
+        std::fs::read_to_string(codex.join("config.toml")).unwrap(),
+        ""
+    );
     assert!(!codex.join("modelswitcher-model-catalog.json").exists());
-    let codex_auth: Value = serde_json::from_str(&std::fs::read_to_string(codex.join("auth.json")).unwrap()).unwrap();
+    let codex_auth: Value =
+        serde_json::from_str(&std::fs::read_to_string(codex.join("auth.json")).unwrap()).unwrap();
     assert!(codex_auth.get("OPENAI_API_KEY").is_none());
     assert_eq!(codex_auth["tokens"]["access_token"], "keep-me");
     assert!(!backups.join("codex").exists());
@@ -709,12 +782,16 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     mk_bak("omp", "models.yml.orig");
     agents::omp::reset_omp_in(&omp, &backups).unwrap();
     assert!(!omp.join("models.yaml").exists());
-    assert_eq!(std::fs::read_to_string(omp.join("models.yml")).unwrap(), "providers: {}\n");
+    assert_eq!(
+        std::fs::read_to_string(omp.join("models.yml")).unwrap(),
+        "providers: {}\n"
+    );
     assert_eq!(
         std::fs::read_to_string(omp.join("config.yml")).unwrap(),
         "modelRoles:\n  default: a/b\n"
     );
-    let omp_mcp: Value = serde_json::from_str(&std::fs::read_to_string(omp.join("mcp.json")).unwrap()).unwrap();
+    let omp_mcp: Value =
+        serde_json::from_str(&std::fs::read_to_string(omp.join("mcp.json")).unwrap()).unwrap();
     assert_eq!(omp_mcp, json!({ "mcpServers": {} }));
     assert!(!backups.join("omp").exists());
 
@@ -723,8 +800,16 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     let pi_desk = root.join("pi_desk");
     std::fs::create_dir_all(&pi_dir).unwrap();
     std::fs::create_dir_all(&pi_desk).unwrap();
-    std::fs::write(pi_dir.join("models.json"), r#"{"providers":{"modelswitcher":{}}}"#).unwrap();
-    std::fs::write(pi_dir.join("settings.json"), r#"{"defaultProvider":"modelswitcher","theme":"dark"}"#).unwrap();
+    std::fs::write(
+        pi_dir.join("models.json"),
+        r#"{"providers":{"modelswitcher":{}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        pi_dir.join("settings.json"),
+        r#"{"defaultProvider":"modelswitcher","theme":"dark"}"#,
+    )
+    .unwrap();
     std::fs::write(pi_dir.join("mcp.json"), r#"{"mcpServers":{"s":{}}}"#).unwrap();
     std::fs::write(pi_dir.join("auth.json"), r#"{"deepseek":{"key":"keep"}}"#).unwrap();
     std::fs::write(
@@ -735,13 +820,21 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     mk_bak("pi_settings", "settings.json.orig");
     mk_bak("pi_desktop_settings", "settings.json.orig");
     agents::pi::reset_pi_in(&pi_dir, &pi_desk, &backups).unwrap();
-    let pi_models: Value = serde_json::from_str(&std::fs::read_to_string(pi_dir.join("models.json")).unwrap()).unwrap();
+    let pi_models: Value =
+        serde_json::from_str(&std::fs::read_to_string(pi_dir.join("models.json")).unwrap())
+            .unwrap();
     assert_eq!(pi_models, json!({ "providers": {} }));
-    assert_eq!(std::fs::read_to_string(pi_dir.join("settings.json")).unwrap(), "{}\n");
-    let pi_mcp: Value = serde_json::from_str(&std::fs::read_to_string(pi_dir.join("mcp.json")).unwrap()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(pi_dir.join("settings.json")).unwrap(),
+        "{}\n"
+    );
+    let pi_mcp: Value =
+        serde_json::from_str(&std::fs::read_to_string(pi_dir.join("mcp.json")).unwrap()).unwrap();
     assert_eq!(pi_mcp, json!({ "mcpServers": {} }));
     assert!(pi_dir.join("auth.json").exists(), "auth.json 不得被删除");
-    let desk_after: Value = serde_json::from_str(&std::fs::read_to_string(pi_desk.join("settings.json")).unwrap()).unwrap();
+    let desk_after: Value =
+        serde_json::from_str(&std::fs::read_to_string(pi_desk.join("settings.json")).unwrap())
+            .unwrap();
     assert!(desk_after["defaultProvider"].is_null());
     assert!(desk_after["defaultModel"].is_null());
     assert_eq!(desk_after["theme"], "dark");
@@ -753,9 +846,12 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     std::fs::write(
         pi_desk.join("settings.json"),
         r#"{"piEngine":"omp","defaultProvider":"omp-sub","defaultModel":"m"}"#,
-    ).unwrap();
+    )
+    .unwrap();
     agents::pi::reset_pi_in(&pi_dir, &pi_desk, &backups).unwrap();
-    let desk_omp: Value = serde_json::from_str(&std::fs::read_to_string(pi_desk.join("settings.json")).unwrap()).unwrap();
+    let desk_omp: Value =
+        serde_json::from_str(&std::fs::read_to_string(pi_desk.join("settings.json")).unwrap())
+            .unwrap();
     assert_eq!(desk_omp["defaultProvider"], "omp-sub");
 
     // 7. Antigravity
@@ -765,8 +861,13 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
     std::fs::write(ag.join("mcp_config.json"), r#"{"mcpServers":{"x":{}}}"#).unwrap();
     mk_bak("antigravity", "config.json.orig");
     agents::antigravity::reset_antigravity_in(&ag, &backups).unwrap();
-    assert_eq!(std::fs::read_to_string(ag.join("config.json")).unwrap(), "{}\n");
-    let ag_mcp: Value = serde_json::from_str(&std::fs::read_to_string(ag.join("mcp_config.json")).unwrap()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(ag.join("config.json")).unwrap(),
+        "{}\n"
+    );
+    let ag_mcp: Value =
+        serde_json::from_str(&std::fs::read_to_string(ag.join("mcp_config.json")).unwrap())
+            .unwrap();
     assert_eq!(ag_mcp, json!({ "mcpServers": {} }));
     assert!(!backups.join("antigravity").exists());
 
@@ -781,7 +882,6 @@ fn all_agents_reset_to_factory_default_in_temp_dirs() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
-
 
 #[test]
 fn opencode_model_capabilities_modalities_and_reasoning() {
@@ -802,7 +902,8 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
         &["high", "low", "medium"],
     );
     r_spec.display_name = "GLM 4.7".into();
-    let r_val = agents::config_io::model_spec_to_opencode(Some(&r_spec), r_spec.display_name_for_user());
+    let r_val =
+        agents::config_io::model_spec_to_opencode(Some(&r_spec), r_spec.display_name_for_user());
     assert_eq!(r_val["name"], "GLM 4.7");
     assert_eq!(r_val["capabilities"]["input"], json!(["text", "pdf"]));
     assert_eq!(
@@ -815,7 +916,13 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
     assert!(r_val["capabilities"]["reasoning"].get("toggle").is_none());
 
     // 3. 含 "none" 时才输出 toggle = true，并把 "none" 从 effort 中剔除
-    let toggle_spec = ModelSpec::new("qwen3", 128, 8, &["text", "audio"], &["high", "none", "low"]);
+    let toggle_spec = ModelSpec::new(
+        "qwen3",
+        128,
+        8,
+        &["text", "audio"],
+        &["high", "none", "low"],
+    );
     let t_val = agents::config_io::model_spec_to_opencode(Some(&toggle_spec), "qwen3");
     assert_eq!(t_val["capabilities"]["input"], json!(["text", "audio"]));
     assert_eq!(
@@ -843,7 +950,12 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
     for m in &oc_defaults {
         assert!(!m.input_modalities.is_empty());
         for md in &m.input_modalities {
-            assert!(!md.contains('/'), "unexpected MIME modality {} in {}", md, m.id);
+            assert!(
+                !md.contains('/'),
+                "unexpected MIME modality {} in {}",
+                md,
+                m.id
+            );
             assert!(
                 matches!(md.as_str(), "text" | "image" | "audio" | "video" | "pdf"),
                 "unexpected modality {} in {}",
@@ -884,7 +996,13 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
             endpoint: "https://api.anthropic.com/v1".into(),
             api_key: "sk-3".into(),
             protocol: "anthropic".into(),
-            models: vec![ModelSpec::new("claude-sonnet-4-6", 200, 16, &["text", "image", "pdf"], &["low", "high"])],
+            models: vec![ModelSpec::new(
+                "claude-sonnet-4-6",
+                200,
+                16,
+                &["text", "image", "pdf"],
+                &["low", "high"],
+            )],
             ..Default::default()
         },
     ];
@@ -894,11 +1012,23 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
         route_mode: "direct".into(),
         gateway_port: 18080,
         bindings: vec![
-            AgentBinding { sub_id: "openai-official".into(), model_id: "gpt-5".into() },
-            AgentBinding { sub_id: "openai-relay".into(), model_id: "gpt-5".into() },
-            AgentBinding { sub_id: "anth".into(), model_id: "claude-sonnet-4-6".into() },
+            AgentBinding {
+                sub_id: "openai-official".into(),
+                model_id: "gpt-5".into(),
+            },
+            AgentBinding {
+                sub_id: "openai-relay".into(),
+                model_id: "gpt-5".into(),
+            },
+            AgentBinding {
+                sub_id: "anth".into(),
+                model_id: "claude-sonnet-4-6".into(),
+            },
         ],
-        default_binding: AgentBinding { sub_id: "anth".into(), model_id: "claude-sonnet-4-6".into() },
+        default_binding: AgentBinding {
+            sub_id: "anth".into(),
+            model_id: "claude-sonnet-4-6".into(),
+        },
         lock_auxiliary_model: false,
         env: Default::default(),
         thinking_auto_map: true,
@@ -940,10 +1070,18 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
     let mut empty_sub = subs[1].clone();
     empty_sub.models.clear();
     let app = crate::state::AppInner::new_in_memory(vec![empty_sub], vec![]);
-    let msg = crate::ops::subscriptions::add_models_to_sub(&app, "openai-relay", &["custom-plain-model".into()]);
+    let msg = crate::ops::subscriptions::add_models_to_sub(
+        &app,
+        "openai-relay",
+        &["custom-plain-model".into()],
+    );
     assert!(msg.contains("添加 1 个模型"));
     let updated_sub = app.find_sub("openai-relay").unwrap();
-    let added = updated_sub.models.iter().find(|m| m.id == "custom-plain-model").unwrap();
+    let added = updated_sub
+        .models
+        .iter()
+        .find(|m| m.id == "custom-plain-model")
+        .unwrap();
     assert_eq!(added.input_modalities, vec!["text"]);
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -951,7 +1089,10 @@ fn opencode_model_capabilities_modalities_and_reasoning() {
 
 #[test]
 fn opencode_jsonc_preserves_comments_and_foreign_entries() {
-    let dir = std::env::temp_dir().join(format!("modelswitcher-opencode-jsonc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "modelswitcher-opencode-jsonc-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     let oc_dir = dir.join(".config/opencode");
     std::fs::create_dir_all(&oc_dir).unwrap();
@@ -1034,13 +1175,31 @@ fn opencode_jsonc_preserves_comments_and_foreign_entries() {
     let oc = agents::registry().get("opencode").unwrap();
     oc.setup(&ctx).unwrap();
     let after_setup = std::fs::read_to_string(&jsonc_path).unwrap();
-    assert!(after_setup.contains("// header comment"), "lost line comment:\n{after_setup}");
-    assert!(after_setup.contains("/* block comment */"), "lost block comment:\n{after_setup}");
-    assert!(after_setup.contains("\"custom-user\""), "lost foreign provider:\n{after_setup}");
-    assert!(after_setup.contains("\"modelswitcher\""), "missing modelswitcher:\n{after_setup}");
+    assert!(
+        after_setup.contains("// header comment"),
+        "lost line comment:\n{after_setup}"
+    );
+    assert!(
+        after_setup.contains("/* block comment */"),
+        "lost block comment:\n{after_setup}"
+    );
+    assert!(
+        after_setup.contains("\"custom-user\""),
+        "lost foreign provider:\n{after_setup}"
+    );
+    assert!(
+        after_setup.contains("\"modelswitcher\""),
+        "missing modelswitcher:\n{after_setup}"
+    );
     let after_setup_json = std::fs::read_to_string(&json_path).unwrap();
-    assert!(after_setup_json.contains("\"legacy-json-user\""), "lost json foreign provider:\n{after_setup_json}");
-    assert!(after_setup_json.contains("\"modelswitcher\""), "missing modelswitcher in json:\n{after_setup_json}");
+    assert!(
+        after_setup_json.contains("\"legacy-json-user\""),
+        "lost json foreign provider:\n{after_setup_json}"
+    );
+    assert!(
+        after_setup_json.contains("\"modelswitcher\""),
+        "missing modelswitcher in json:\n{after_setup_json}"
+    );
 
     oc.sync_mcp(&[json!({
         "name": "dock-mcp",
@@ -1051,27 +1210,66 @@ fn opencode_jsonc_preserves_comments_and_foreign_entries() {
     })])
     .unwrap();
     let after_mcp = std::fs::read_to_string(&jsonc_path).unwrap();
-    assert!(after_mcp.contains("// header comment"), "mcp sync lost comment:\n{after_mcp}");
-    assert!(after_mcp.contains("\"user-mcp\""), "mcp sync lost user-mcp:\n{after_mcp}");
-    assert!(after_mcp.contains("\"dock-mcp\""), "mcp sync missing dock-mcp:\n{after_mcp}");
+    assert!(
+        after_mcp.contains("// header comment"),
+        "mcp sync lost comment:\n{after_mcp}"
+    );
+    assert!(
+        after_mcp.contains("\"user-mcp\""),
+        "mcp sync lost user-mcp:\n{after_mcp}"
+    );
+    assert!(
+        after_mcp.contains("\"dock-mcp\""),
+        "mcp sync missing dock-mcp:\n{after_mcp}"
+    );
     let after_mcp_json = std::fs::read_to_string(&json_path).unwrap();
-    assert!(after_mcp_json.contains("\"dock-mcp\""), "mcp sync missing dock-mcp in json:\n{after_mcp_json}");
+    assert!(
+        after_mcp_json.contains("\"dock-mcp\""),
+        "mcp sync missing dock-mcp in json:\n{after_mcp_json}"
+    );
 
     // Remove .orig backups (keep mcp_owned metadata) to exercise in-place CST restore on both files
     let _ = std::fs::remove_file(agents::config_io::backup_file_path("opencode", &jsonc_path));
     let _ = std::fs::remove_file(agents::config_io::backup_file_path("opencode", &json_path));
     oc.restore().unwrap();
     let after_restore = std::fs::read_to_string(&jsonc_path).unwrap();
-    assert!(after_restore.contains("// header comment"), "restore lost comment:\n{after_restore}");
-    assert!(after_restore.contains("/* block comment */"), "restore lost block comment:\n{after_restore}");
-    assert!(after_restore.contains("\"custom-user\""), "restore lost custom-user:\n{after_restore}");
-    assert!(after_restore.contains("\"user-mcp\""), "restore lost user-mcp:\n{after_restore}");
-    assert!(!after_restore.contains("\"modelswitcher\""), "restore left modelswitcher:\n{after_restore}");
-    assert!(!after_restore.contains("\"dock-mcp\""), "restore left dock-mcp:\n{after_restore}");
+    assert!(
+        after_restore.contains("// header comment"),
+        "restore lost comment:\n{after_restore}"
+    );
+    assert!(
+        after_restore.contains("/* block comment */"),
+        "restore lost block comment:\n{after_restore}"
+    );
+    assert!(
+        after_restore.contains("\"custom-user\""),
+        "restore lost custom-user:\n{after_restore}"
+    );
+    assert!(
+        after_restore.contains("\"user-mcp\""),
+        "restore lost user-mcp:\n{after_restore}"
+    );
+    assert!(
+        !after_restore.contains("\"modelswitcher\""),
+        "restore left modelswitcher:\n{after_restore}"
+    );
+    assert!(
+        !after_restore.contains("\"dock-mcp\""),
+        "restore left dock-mcp:\n{after_restore}"
+    );
     let after_restore_json = std::fs::read_to_string(&json_path).unwrap();
-    assert!(after_restore_json.contains("\"legacy-json-user\""), "restore lost legacy-json-user:\n{after_restore_json}");
-    assert!(!after_restore_json.contains("\"modelswitcher\""), "restore left modelswitcher in json:\n{after_restore_json}");
-    assert!(!after_restore_json.contains("\"dock-mcp\""), "restore left dock-mcp in json:\n{after_restore_json}");
+    assert!(
+        after_restore_json.contains("\"legacy-json-user\""),
+        "restore lost legacy-json-user:\n{after_restore_json}"
+    );
+    assert!(
+        !after_restore_json.contains("\"modelswitcher\""),
+        "restore left modelswitcher in json:\n{after_restore_json}"
+    );
+    assert!(
+        !after_restore_json.contains("\"dock-mcp\""),
+        "restore left dock-mcp in json:\n{after_restore_json}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1093,7 +1291,13 @@ fn omp_preview_and_storage_heal_mime_modalities_to_text_image() {
             "claude-haiku-5-5",
             1000,
             128,
-            &["text", "image/jpeg", "image/png", "application/pdf", "video/mp4"],
+            &[
+                "text",
+                "image/jpeg",
+                "image/png",
+                "application/pdf",
+                "video/mp4",
+            ],
             &["none", "low", "high", "max"],
         )],
         ..Default::default()
@@ -1189,10 +1393,7 @@ fn omp_preview_and_storage_heal_mime_modalities_to_text_image() {
 
 #[test]
 fn omp_preview_allows_audio_and_replaces_managed_provider() {
-    let dir = std::env::temp_dir().join(format!(
-        "modelswitcher-omp-legacy-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("modelswitcher-omp-legacy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let omp_dir = dir.join(".omp").join("agent");
     std::fs::create_dir_all(&omp_dir).unwrap();
@@ -1221,7 +1422,13 @@ fn omp_preview_allows_audio_and_replaces_managed_provider() {
             "omni-model",
             1000,
             128,
-            &["text", "image/webp", "audio/mpeg", "video/mp4", "application/pdf"],
+            &[
+                "text",
+                "image/webp",
+                "audio/mpeg",
+                "video/mp4",
+                "application/pdf",
+            ],
             &[],
         )],
         ..Default::default()
@@ -1252,7 +1459,11 @@ fn omp_preview_allows_audio_and_replaces_managed_provider() {
     let omp = agents::registry().get("omp").unwrap();
     let yml = omp.preview_config(&ctx);
     let parsed = yml.parse::<yaml_edit::Document>().unwrap();
-    let providers = parsed.as_mapping().unwrap().get_mapping("providers").unwrap();
+    let providers = parsed
+        .as_mapping()
+        .unwrap()
+        .get_mapping("providers")
+        .unwrap();
     assert!(providers.contains_key("custom_foreign"), "got:\n{}", yml);
     assert!(providers.contains_key("modelswitcher"), "got:\n{}", yml);
 
@@ -1355,9 +1566,10 @@ fn claude_code_renders_model_picker_and_avoids_anthropic_model_override() {
             "DISABLE_TELEMETRY": "1"
         }
     });
-    let rendered: Value =
-        serde_json::from_str(&agents::claude_code::render_claude_code_settings(&ctx, existing))
-            .unwrap();
+    let rendered: Value = serde_json::from_str(&agents::claude_code::render_claude_code_settings(
+        &ctx, existing,
+    ))
+    .unwrap();
 
     assert_eq!(rendered["theme"], "auto");
     assert_eq!(rendered["model"], "qwen-next");
@@ -1367,9 +1579,15 @@ fn claude_code_renders_model_picker_and_avoids_anthropic_model_override() {
         rendered["env"]["ANTHROPIC_BASE_URL"],
         "http://127.0.0.1:18080/route/claude"
     );
-    assert_eq!(rendered["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"], "qwen-next");
+    assert_eq!(
+        rendered["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"],
+        "qwen-next"
+    );
     assert_eq!(rendered["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "qwen-next");
-    assert_eq!(rendered["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "qwen-next");
+    assert_eq!(
+        rendered["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+        "qwen-next"
+    );
 
     assert_eq!(rendered["modelPicker"]["replaceBuiltInOptions"], true);
     let opts = rendered["modelPicker"]["options"].as_array().unwrap();
@@ -1403,7 +1621,9 @@ fn claude_code_renders_model_picker_and_avoids_anthropic_model_override() {
         &agents::claude_code::render_claude_code_settings(&direct_ctx, json!({})),
     )
     .unwrap();
-    let direct_opts = direct_rendered["modelPicker"]["options"].as_array().unwrap();
+    let direct_opts = direct_rendered["modelPicker"]["options"]
+        .as_array()
+        .unwrap();
     assert_eq!(direct_opts.len(), 2);
     assert_eq!(direct_opts[0]["model"], "qwen-next");
     assert_eq!(direct_opts[1]["model"], "glm-5.4");
@@ -1462,21 +1682,41 @@ fn all_agents_preserve_exact_model_display_name() {
     let oc = agents::registry().get("opencode").unwrap();
     for mode in ["proxy", "direct"] {
         let plan = mk_plan("opencode", mode);
-        let ctx = agents::PlanCtx { plan: &plan, subscriptions: &subs };
+        let ctx = agents::PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
         let v: Value = serde_json::from_str(&oc.preview_config(&ctx)).unwrap();
-        let prov_key = if mode == "proxy" { "modelswitcher" } else { "custom_959e77" };
-        assert_eq!(v["providers"][prov_key]["models"]["qwen-next"]["name"], "qwen4 35b a3b (富德数智)");
-        assert_eq!(v["providers"][prov_key]["models"]["glm-5.4"]["name"], "glm-5.4 (富德数智)");
+        let prov_key = if mode == "proxy" {
+            "modelswitcher"
+        } else {
+            "custom_959e77"
+        };
+        assert_eq!(
+            v["providers"][prov_key]["models"]["qwen-next"]["name"],
+            "qwen4 35b a3b (富德数智)"
+        );
+        assert_eq!(
+            v["providers"][prov_key]["models"]["glm-5.4"]["name"],
+            "glm-5.4 (富德数智)"
+        );
     }
 
     // 2. omp (proxy + direct): 合法 YAML 且保持原样显示名称
     let omp = agents::registry().get("omp").unwrap();
     for mode in ["proxy", "direct"] {
         let plan = mk_plan("omp", mode);
-        let ctx = agents::PlanCtx { plan: &plan, subscriptions: &subs };
+        let ctx = agents::PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
         let yml = omp.preview_config(&ctx);
         let parsed = yml.parse::<yaml_edit::Document>().unwrap();
-        let prov_key = if mode == "proxy" { "modelswitcher" } else { "custom_959e77" };
+        let prov_key = if mode == "proxy" {
+            "modelswitcher"
+        } else {
+            "custom_959e77"
+        };
         let models = parsed
             .as_mapping()
             .unwrap()
@@ -1499,7 +1739,10 @@ fn all_agents_preserve_exact_model_display_name() {
         assert_eq!(
             pairs,
             vec![
-                ("qwen-next".to_string(), "qwen4 35b a3b (富德数智)".to_string()),
+                (
+                    "qwen-next".to_string(),
+                    "qwen4 35b a3b (富德数智)".to_string()
+                ),
                 ("glm-5.4".to_string(), "glm-5.4 (富德数智)".to_string()),
             ],
             "got:\n{}",
@@ -1512,9 +1755,16 @@ fn all_agents_preserve_exact_model_display_name() {
     let pi = agents::registry().get("pi").unwrap();
     for mode in ["proxy", "direct"] {
         let plan = mk_plan("pi", mode);
-        let ctx = agents::PlanCtx { plan: &plan, subscriptions: &subs };
+        let ctx = agents::PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
         let v: Value = serde_json::from_str(&pi.preview_config(&ctx)).unwrap();
-        let prov_key = if mode == "proxy" { "modelswitcher" } else { "custom_959e77" };
+        let prov_key = if mode == "proxy" {
+            "modelswitcher"
+        } else {
+            "custom_959e77"
+        };
         let models = v["providers"][prov_key]["models"].as_array().unwrap();
         assert_eq!(models[0]["name"], "qwen4 35b a3b (富德数智)");
         assert_eq!(models[1]["name"], "glm-5.4 (富德数智)");
@@ -1524,17 +1774,29 @@ fn all_agents_preserve_exact_model_display_name() {
     let gb = agents::registry().get("grok-build").unwrap();
     for mode in ["proxy", "direct"] {
         let plan = mk_plan("grok-build", mode);
-        let ctx = agents::PlanCtx { plan: &plan, subscriptions: &subs };
+        let ctx = agents::PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
         let doc: toml_edit::DocumentMut = gb.preview_config(&ctx).parse().unwrap();
-        assert_eq!(doc["model"]["modelswitcher-1-1"]["name"].as_str(), Some("qwen4 35b a3b (富德数智)"));
-        assert_eq!(doc["model"]["modelswitcher-2-2"]["name"].as_str(), Some("glm-5.4 (富德数智)"));
+        assert_eq!(
+            doc["model"]["modelswitcher-1-1"]["name"].as_str(),
+            Some("qwen4 35b a3b (富德数智)")
+        );
+        assert_eq!(
+            doc["model"]["modelswitcher-2-2"]["name"].as_str(),
+            Some("glm-5.4 (富德数智)")
+        );
     }
 
     // 5. Antigravity (proxy + direct)
     let ag = agents::registry().get("antigravity").unwrap();
     for mode in ["proxy", "direct"] {
         let plan = mk_plan("antigravity", mode);
-        let ctx = agents::PlanCtx { plan: &plan, subscriptions: &subs };
+        let ctx = agents::PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
         let v: Value = serde_json::from_str(&ag.preview_config(&ctx)).unwrap();
         let list = v["models"]["list"].as_array().unwrap();
         assert_eq!(list[0]["displayName"], "qwen4 35b a3b (富德数智)");
@@ -1544,37 +1806,70 @@ fn all_agents_preserve_exact_model_display_name() {
     // 6. Claude Desktop
     let cd = agents::registry().get("claude-desktop").unwrap();
     let cd_plan = mk_plan("claude-desktop", "proxy");
-    let cd_ctx = agents::PlanCtx { plan: &cd_plan, subscriptions: &subs };
+    let cd_ctx = agents::PlanCtx {
+        plan: &cd_plan,
+        subscriptions: &subs,
+    };
     let cd_v: Value = serde_json::from_str(&cd.preview_config(&cd_ctx)).unwrap();
-    assert_eq!(cd_v["inferenceModels"][0]["labelOverride"], "qwen4 35b a3b (富德数智)");
-    assert_eq!(cd_v["inferenceModels"][1]["labelOverride"], "glm-5.4 (富德数智)");
+    assert_eq!(
+        cd_v["inferenceModels"][0]["labelOverride"],
+        "qwen4 35b a3b (富德数智)"
+    );
+    assert_eq!(
+        cd_v["inferenceModels"][1]["labelOverride"],
+        "glm-5.4 (富德数智)"
+    );
 
     // 7. Claude Code
     let cc = agents::registry().get("claude").unwrap();
     let cc_plan = mk_plan("claude", "proxy");
-    let cc_ctx = agents::PlanCtx { plan: &cc_plan, subscriptions: &subs };
+    let cc_ctx = agents::PlanCtx {
+        plan: &cc_plan,
+        subscriptions: &subs,
+    };
     let cc_v: Value = serde_json::from_str(&cc.preview_config(&cc_ctx)).unwrap();
-    assert_eq!(cc_v["modelPicker"]["options"][0]["label"], "qwen4 35b a3b (富德数智)");
-    assert_eq!(cc_v["modelPicker"]["options"][1]["label"], "glm-5.4 (富德数智)");
+    assert_eq!(
+        cc_v["modelPicker"]["options"][0]["label"],
+        "qwen4 35b a3b (富德数智)"
+    );
+    assert_eq!(
+        cc_v["modelPicker"]["options"][1]["label"],
+        "glm-5.4 (富德数智)"
+    );
 
     // 8. Codex model catalog
     let codex = agents::registry().get("codex").unwrap();
     let codex_plan = mk_plan("codex", "proxy");
-    let codex_ctx = agents::PlanCtx { plan: &codex_plan, subscriptions: &subs };
+    let codex_ctx = agents::PlanCtx {
+        plan: &codex_plan,
+        subscriptions: &subs,
+    };
     codex.setup(&codex_ctx).unwrap();
     let catalog: Value = serde_json::from_str(
         &std::fs::read_to_string(dir.join(".codex/modelswitcher-model-catalog.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(catalog["models"][0]["display_name"], "qwen4 35b a3b (富德数智)");
+    assert_eq!(
+        catalog["models"][0]["display_name"],
+        "qwen4 35b a3b (富德数智)"
+    );
     assert_eq!(catalog["models"][1]["display_name"], "glm-5.4 (富德数智)");
 
     // 9. Gateway /v1/models
     let local_resp = oc
-        .handle_local_endpoint("GET", "/v1/models", b"", &subs, Some(&mk_plan("opencode", "proxy")))
+        .handle_local_endpoint(
+            "GET",
+            "/v1/models",
+            b"",
+            &subs,
+            Some(&mk_plan("opencode", "proxy")),
+        )
         .unwrap();
     let local_json: Value = serde_json::from_slice(&local_resp.body).unwrap();
-    assert_eq!(local_json["data"][0]["display_name"], "qwen4 35b a3b (富德数智)");
+    assert_eq!(
+        local_json["data"][0]["display_name"],
+        "qwen4 35b a3b (富德数智)"
+    );
     assert_eq!(local_json["data"][1]["display_name"], "glm-5.4 (富德数智)");
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -1654,7 +1949,10 @@ fn claude_desktop_mcp_bridges_remote_and_keeps_local_stdio() {
     )
     .unwrap();
     assert_eq!(std_map["tavily"]["type"], json!("http"));
-    assert_eq!(std_map["tavily"]["url"], json!("https://mcp.tavily.com/mcp/"));
+    assert_eq!(
+        std_map["tavily"]["url"],
+        json!("https://mcp.tavily.com/mcp/")
+    );
     assert_eq!(
         std_map["tavily"]["headers"]["Authorization"],
         json!("Bearer tvly-secret")
@@ -1667,7 +1965,10 @@ fn claude_desktop_mcp_bridges_remote_and_keeps_local_stdio() {
     )
     .unwrap();
     assert_eq!(oc_map["tavily"]["type"], json!("remote"));
-    assert_eq!(oc_map["tavily"]["url"], json!("https://mcp.tavily.com/mcp/"));
+    assert_eq!(
+        oc_map["tavily"]["url"],
+        json!("https://mcp.tavily.com/mcp/")
+    );
 }
 
 #[test]
@@ -1803,8 +2104,10 @@ fn claude_desktop_owned_manifest_separates_1p_and_3p() {
     std::fs::write(&cfg_1p, "{}").unwrap();
     std::fs::write(&cfg_3p, "{}").unwrap();
 
-    let m_1p = agents::config_io::mcp_owned_manifest_path("claude-desktop", &cfg_1p.to_string_lossy());
-    let m_3p = agents::config_io::mcp_owned_manifest_path("claude-desktop", &cfg_3p.to_string_lossy());
+    let m_1p =
+        agents::config_io::mcp_owned_manifest_path("claude-desktop", &cfg_1p.to_string_lossy());
+    let m_3p =
+        agents::config_io::mcp_owned_manifest_path("claude-desktop", &cfg_3p.to_string_lossy());
     assert_ne!(m_1p, m_3p, "1p and 3p manifests must not collide");
 
     agents::config_io::merge_json_mcp_and_write_preserving(
@@ -1861,8 +2164,10 @@ fn claude_desktop_owned_manifest_separates_1p_and_3p() {
 
 #[test]
 fn claude_desktop_restore_preserves_user_modified_same_name_entry() {
-    let dir =
-        std::env::temp_dir().join(format!("modelswitcher-cd-fingerprint-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "modelswitcher-cd-fingerprint-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -2020,7 +2325,8 @@ fn all_registered_agents_classify_availability_probes_consistently() {
 
 #[test]
 fn proxy_mode_disambiguates_duplicate_model_ids_across_agents() {
-    let dir = std::env::temp_dir().join(format!("modelswitcher-disambiguate-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("modelswitcher-disambiguate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let _guard = TempHomeGuard::set(&dir);
@@ -2071,10 +2377,13 @@ fn proxy_mode_disambiguates_duplicate_model_ids_across_agents() {
 
     // OpenCode: JSON map keyed by model id
     let oc_plan = make_plan("opencode");
-    let oc_text = reg.get("opencode").unwrap().preview_config(&agents::PlanCtx {
-        plan: &oc_plan,
-        subscriptions: &subs,
-    });
+    let oc_text = reg
+        .get("opencode")
+        .unwrap()
+        .preview_config(&agents::PlanCtx {
+            plan: &oc_plan,
+            subscriptions: &subs,
+        });
     let oc_json: Value = serde_json::from_str(&oc_text).unwrap();
     let oc_models = oc_json["providers"]["modelswitcher"]["models"]
         .as_object()
@@ -2277,7 +2586,11 @@ fn mcp_standard_sse_shell_args_and_toml_headers_roundtrip() {
         None,
     )
     .unwrap();
-    std::fs::write(&mcp_path, agents::config_io::cst_to_string_trailing_nl(&root)).unwrap();
+    std::fs::write(
+        &mcp_path,
+        agents::config_io::cst_to_string_trailing_nl(&root),
+    )
+    .unwrap();
     let written: Value =
         serde_json::from_str(&std::fs::read_to_string(&mcp_path).unwrap()).unwrap();
     assert_eq!(written["mcpServers"]["remote-sse"]["type"], "sse");

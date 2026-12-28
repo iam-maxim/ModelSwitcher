@@ -27,13 +27,7 @@ fn sample_subs() -> Vec<SubscriptionAccount> {
     spec_chat.display_name = "DeepSeek Chat".into();
 
     let spec_resp = ModelSpec::new("gpt-5", 400, 128, &["text"], &["medium", "high"]);
-    let spec_anth = ModelSpec::new(
-        "claude-sonnet-4-5",
-        200,
-        16,
-        &["text", "image"],
-        &["high"],
-    );
+    let spec_anth = ModelSpec::new("claude-sonnet-4-5", 200, 16, &["text", "image"], &["high"]);
     let spec_none_only = ModelSpec::new("plain-model", 64, 4, &["text"], &["none"]);
 
     vec![
@@ -115,14 +109,21 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     };
     let built = build_models_plan(&ctx);
     assert_eq!(
-        built.managed_creds.get(GATEWAY_API_KEY_ENV).map(String::as_str),
+        built
+            .managed_creds
+            .get(GATEWAY_API_KEY_ENV)
+            .map(String::as_str),
         Some("local-gateway-token")
     );
     assert_eq!(
         built.default_pair,
         Some(("modelswitcher".into(), "deepseek-chat".into()))
     );
-    assert!(built.block_yaml.contains("'off': null"), "yaml:\n{}", built.block_yaml);
+    assert!(
+        built.block_yaml.contains("'off': 'off'"),
+        "yaml:\n{}",
+        built.block_yaml
+    );
 
     let parsed: Document = built.block_yaml.parse().unwrap();
     let rows = parsed
@@ -137,26 +138,55 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
     assert_eq!(rows.len(), 3);
 
     // 1. openai-completions
-    let chat_cfg = rows.get(0).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
+    let chat_cfg = rows
+        .get(0)
+        .unwrap()
+        .as_mapping()
+        .unwrap()
+        .get_mapping("config")
+        .unwrap();
     assert_eq!(
-        chat_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
+        chat_cfg
+            .get("provider")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "modelswitcher"
     );
     assert_eq!(
-        chat_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
+        chat_cfg
+            .get("api")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "openai-completions"
     );
     assert_eq!(
-        chat_cfg.get("baseURL").unwrap().as_scalar().unwrap().as_string(),
+        chat_cfg
+            .get("baseURL")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "http://127.0.0.1:18080/route/dsh/v1"
     );
     assert_eq!(
-        chat_cfg.get("apiKeyEnv").unwrap().as_scalar().unwrap().as_string(),
+        chat_cfg
+            .get("apiKeyEnv")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         GATEWAY_API_KEY_ENV
     );
     let chat_models = chat_cfg.get_sequence("models").unwrap();
     let m0 = chat_models.get(0).unwrap().as_mapping().unwrap().clone();
-    assert_eq!(m0.get("id").unwrap().as_scalar().unwrap().as_string(), "deepseek-chat");
+    assert_eq!(
+        m0.get("id").unwrap().as_scalar().unwrap().as_string(),
+        "deepseek-chat"
+    );
     assert_eq!(m0.get("contextWindow").unwrap().to_i64(), Some(128_000));
     assert_eq!(m0.get("maxTokens").unwrap().to_i64(), Some(8_000));
     let inputs: Vec<String> = m0
@@ -166,7 +196,10 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
         .map(|v| v.as_scalar().unwrap().as_string())
         .collect();
     assert_eq!(inputs, vec!["text", "image"]);
-    assert!(m0.get_mapping("reasoningEfforts").unwrap().contains_key("off"));
+    assert!(m0
+        .get_mapping("reasoningEfforts")
+        .unwrap()
+        .contains_key("off"));
     assert_eq!(
         m0.get_mapping("compat")
             .unwrap()
@@ -186,21 +219,42 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
         "openai"
     );
     let m1 = chat_models.get(1).unwrap().as_mapping().unwrap().clone();
-    assert!(m1.get("reasoningEfforts").is_none());
+    assert_eq!(m1.get("reasoningEfforts").unwrap().to_bool(), Some(false));
     assert!(m1.get("compat").is_none());
 
     // 2. openai-responses（不得输出 openai-completions 专属 compat.supportsReasoningEffort）
-    let resp_cfg = rows.get(1).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
+    let resp_cfg = rows
+        .get(1)
+        .unwrap()
+        .as_mapping()
+        .unwrap()
+        .get_mapping("config")
+        .unwrap();
     assert_eq!(
-        resp_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
+        resp_cfg
+            .get("provider")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "modelswitcher-responses"
     );
     assert_eq!(
-        resp_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
+        resp_cfg
+            .get("api")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "openai-responses"
     );
     assert_eq!(
-        resp_cfg.get("baseURL").unwrap().as_scalar().unwrap().as_string(),
+        resp_cfg
+            .get("baseURL")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "http://127.0.0.1:18080/route/dsh/v1"
     );
     assert!(resp_cfg
@@ -214,17 +268,38 @@ fn proxy_mode_splits_protocols_and_respects_pi_ai_schema() {
         .is_none());
 
     // 3. anthropic-messages（baseURL 不带 /v1，且无 compat）
-    let anth_cfg = rows.get(2).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
+    let anth_cfg = rows
+        .get(2)
+        .unwrap()
+        .as_mapping()
+        .unwrap()
+        .get_mapping("config")
+        .unwrap();
     assert_eq!(
-        anth_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
+        anth_cfg
+            .get("provider")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "modelswitcher-anthropic"
     );
     assert_eq!(
-        anth_cfg.get("api").unwrap().as_scalar().unwrap().as_string(),
+        anth_cfg
+            .get("api")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "anthropic-messages"
     );
     assert_eq!(
-        anth_cfg.get("baseURL").unwrap().as_scalar().unwrap().as_string(),
+        anth_cfg
+            .get("baseURL")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "http://127.0.0.1:18080/route/dsh"
     );
     assert!(anth_cfg
@@ -261,7 +336,9 @@ fn direct_mode_writes_per_sub_routes_and_omits_empty_credentials() {
             .map(String::as_str),
         Some("sk-resp-secret")
     );
-    assert!(!built.managed_creds.contains_key("MODELSWITCHER_SUB_ANTH_API_KEY"));
+    assert!(!built
+        .managed_creds
+        .contains_key("MODELSWITCHER_SUB_ANTH_API_KEY"));
 
     let parsed: Document = built.block_yaml.parse().unwrap();
     let rows = parsed
@@ -302,12 +379,149 @@ fn direct_mode_writes_per_sub_routes_and_omits_empty_credentials() {
             .as_string(),
         "https://api.chat.example/v1"
     );
-    let anth_cfg = rows.get(2).unwrap().as_mapping().unwrap().get_mapping("config").unwrap();
+    let anth_cfg = rows
+        .get(2)
+        .unwrap()
+        .as_mapping()
+        .unwrap()
+        .get_mapping("config")
+        .unwrap();
     assert_eq!(
-        anth_cfg.get("baseURL").unwrap().as_scalar().unwrap().as_string(),
+        anth_cfg
+            .get("baseURL")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "https://api.anth.example"
     );
     assert!(anth_cfg.get("apiKeyEnv").is_none());
+}
+
+#[test]
+fn manual_partial_projection_writes_only_connected_tiers() {
+    for route_mode in ["proxy", "direct"] {
+        let subs = sample_subs();
+        let mut plan = sample_plan(route_mode);
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "sub_chat::deepseek-chat".into(),
+            BTreeMap::from([
+                ("off".into(), "none".into()),
+                ("minimal".into(), "low".into()),
+                ("low".into(), "low".into()),
+            ]),
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let built = build_models_plan(&ctx);
+        let parsed: Document = built.block_yaml.parse().unwrap();
+        let rows = parsed
+            .as_sequence()
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .as_mapping()
+            .unwrap()
+            .get_sequence("insert")
+            .unwrap();
+        let chat_cfg = rows
+            .get(0)
+            .unwrap()
+            .as_mapping()
+            .unwrap()
+            .get_mapping("config")
+            .unwrap();
+        let model = chat_cfg
+            .get_sequence("models")
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .as_mapping()
+            .unwrap()
+            .clone();
+        let efforts = model.get_mapping("reasoningEfforts").unwrap();
+        assert_eq!(efforts.len(), 3);
+        assert!(efforts.contains_key("off"));
+        assert!(efforts.contains_key("minimal"));
+        assert!(efforts.contains_key("low"));
+        assert!(!efforts.contains_key("medium"));
+        assert!(!efforts.contains_key("high"));
+        assert!(!efforts.contains_key("xhigh"));
+        assert!(!efforts.contains_key("max"));
+        let off = efforts.get("off").unwrap().as_scalar().unwrap().as_string();
+        let minimal = efforts
+            .get("minimal")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string();
+        if route_mode == "proxy" {
+            assert_eq!(off, "off");
+            assert_eq!(minimal, "minimal");
+        } else {
+            assert_eq!(off, "none");
+            assert_eq!(minimal, "low");
+        }
+    }
+}
+
+#[test]
+fn setup_rejects_stale_profile_default_effort_instead_of_silently_changing_it() {
+    let root = temp_dir("stale-default-effort");
+    let home = root.join("dsh");
+    let backups = root.join("backups");
+    fs::create_dir_all(home.join("profiles/desktop")).unwrap();
+    fs::write(
+        home.join("profiles/desktop/cordis.patch.yml"),
+        concat!(
+            "- id: agent-default-model\n",
+            "  config:\n",
+            "    provider: modelswitcher\n",
+            "    model: deepseek-chat\n",
+            "    reasoningEffort: medium\n",
+        ),
+    )
+    .unwrap();
+    let subs = sample_subs();
+    let plan = sample_plan("proxy");
+    let ctx = PlanCtx {
+        plan: &plan,
+        subscriptions: &subs,
+    };
+    let error = setup_dsh_at(&ctx, &home, &backups).unwrap_err();
+    assert!(error.contains("重新选择默认思考档位"), "{}", error);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn default_projection_uses_effective_fallback_binding_and_native_tiers() {
+    let subs = sample_subs();
+    let mut plan = sample_plan("proxy");
+    plan.default_binding = AgentBinding {
+        sub_id: "missing".into(),
+        model_id: "missing".into(),
+    };
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "sub_chat::deepseek-chat".into(),
+        BTreeMap::from([("off".into(), "low".into())]),
+    );
+    let ctx = PlanCtx {
+        plan: &plan,
+        subscriptions: &subs,
+    };
+    let built = build_models_plan(&ctx);
+    assert_eq!(
+        built.default_pair,
+        Some(("modelswitcher".into(), "deepseek-chat".into()))
+    );
+    let tiers = built.default_supported_tiers.unwrap();
+    assert!(tiers.contains("off"));
+    assert!(tiers.contains("low"));
+    assert!(tiers.contains("high"));
 }
 
 #[test]
@@ -345,16 +559,29 @@ fn credentials_update_preserves_comments_user_refs_records_and_migrates_flat_lay
         "foreignKey: keep-me\n",
     );
     let mut managed = BTreeMap::new();
-    managed.insert("MODELSWITCHER_GATEWAY_API_KEY".into(), "local-gateway-token".into());
-    let updated = update_credentials_yaml(existing, &managed).unwrap().unwrap();
-    assert!(updated.contains("# user credentials section"), "got:\n{}", updated);
+    managed.insert(
+        "MODELSWITCHER_GATEWAY_API_KEY".into(),
+        "local-gateway-token".into(),
+    );
+    let updated = update_credentials_yaml(existing, &managed)
+        .unwrap()
+        .unwrap();
+    assert!(
+        updated.contains("# user credentials section"),
+        "got:\n{}",
+        updated
+    );
     assert!(updated.contains("# keep this comment"), "got:\n{}", updated);
 
     let doc: Document = updated.parse().unwrap();
     assert_eq!(doc.get("version").unwrap().to_i64(), Some(1));
     let refs = doc.get_mapping("refs").unwrap();
     assert_eq!(
-        refs.get("USER_CUSTOM_KEY").unwrap().as_scalar().unwrap().as_string(),
+        refs.get("USER_CUSTOM_KEY")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "sk-user"
     );
     assert_eq!(
@@ -460,9 +687,13 @@ fn proxy_mode_disambiguates_duplicate_model_ids_across_subscriptions() {
         ],
         ..Default::default()
     });
-    subs[0]
-        .models
-        .push(ModelSpec::new("glm-5.3", 1000, 131, &["text"], &["low", "high"]));
+    subs[0].models.push(ModelSpec::new(
+        "glm-5.3",
+        1000,
+        131,
+        &["text"],
+        &["low", "high"],
+    ));
 
     let mut plan = sample_plan("proxy");
     plan.bindings = vec![
@@ -608,7 +839,11 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
 
     // 校验 web profile 默认模型已更新且注释保留，含 !!js 的 desktop profile 未被改写
     let web_raw = fs::read_to_string(home.join("profiles/web/cordis.patch.yml")).unwrap();
-    assert!(web_raw.contains("# keep profile comment"), "got:\n{}", web_raw);
+    assert!(
+        web_raw.contains("# keep profile comment"),
+        "got:\n{}",
+        web_raw
+    );
     let web_after: Document = web_raw.parse().unwrap();
     let web_cfg = web_after
         .as_sequence()
@@ -620,15 +855,24 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
         .get_mapping("config")
         .unwrap();
     assert_eq!(
-        web_cfg.get("provider").unwrap().as_scalar().unwrap().as_string(),
+        web_cfg
+            .get("provider")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "modelswitcher"
     );
     assert_eq!(
-        web_cfg.get("model").unwrap().as_scalar().unwrap().as_string(),
+        web_cfg
+            .get("model")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "deepseek-chat"
     );
-    let desktop_after =
-        fs::read_to_string(home.join("profiles/desktop/cordis.patch.yml")).unwrap();
+    let desktop_after = fs::read_to_string(home.join("profiles/desktop/cordis.patch.yml")).unwrap();
     assert!(desktop_after.contains("!!js \"false\""));
 
     // 同步 MCP（stdio + streamable-http）并扫描
@@ -652,7 +896,10 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
     let scanned = scan_mcp_in(&home);
     assert_eq!(scanned.len(), 2, "scanned={:?}", scanned);
     assert_eq!(scanned[0]["name"], "github");
-    assert_eq!(scanned[0]["transport"], "npx -y @modelcontextprotocol/server-github");
+    assert_eq!(
+        scanned[0]["transport"],
+        "npx -y @modelcontextprotocol/server-github"
+    );
     assert_eq!(scanned[0]["env"]["GITHUB_TOKEN"], "ghp_xxx");
     assert_eq!(scanned[1]["name"], "context7_remote");
     assert_eq!(scanned[1]["transport"], "https://mcp.context7.com/mcp");
@@ -660,11 +907,10 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
 
     // restore 还原模型与 profile
     restore_dsh_at(&home, &backups).unwrap();
-    let web_restored: Document =
-        fs::read_to_string(home.join("profiles/web/cordis.patch.yml"))
-            .unwrap()
-            .parse()
-            .unwrap();
+    let web_restored: Document = fs::read_to_string(home.join("profiles/web/cordis.patch.yml"))
+        .unwrap()
+        .parse()
+        .unwrap();
     assert_eq!(
         web_restored
             .as_sequence()
@@ -683,7 +929,10 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
         "deepseek-official"
     );
     assert!(!creds_path.exists());
-    assert_eq!(fs::read_to_string(home.join("cordis.patch.yml")).unwrap(), user_patch);
+    assert_eq!(
+        fs::read_to_string(home.join("cordis.patch.yml")).unwrap(),
+        user_patch
+    );
 
     // reset_dsh_in 清理并保留用户手写凭据
     fs::write(
@@ -693,11 +942,19 @@ fn setup_sync_mcp_restore_and_reset_preserve_foreign_js_and_enforce_permissions(
     .unwrap();
     setup_dsh_at(&ctx, &home, &backups).unwrap();
     reset_dsh_in(&home, &backups).unwrap();
-    assert_eq!(fs::read_to_string(home.join("cordis.patch.yml")).unwrap(), "[]\n");
+    assert_eq!(
+        fs::read_to_string(home.join("cordis.patch.yml")).unwrap(),
+        "[]\n"
+    );
     let creds_reset: Document = fs::read_to_string(&creds_path).unwrap().parse().unwrap();
     let refs_reset = creds_reset.get_mapping("refs").unwrap();
     assert_eq!(
-        refs_reset.get("USER_KEY").unwrap().as_scalar().unwrap().as_string(),
+        refs_reset
+            .get("USER_KEY")
+            .unwrap()
+            .as_scalar()
+            .unwrap()
+            .as_string(),
         "keep"
     );
     assert!(refs_reset.get("MODELSWITCHER_GATEWAY_API_KEY").is_none());

@@ -12,8 +12,9 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, endpoint_for_sub, protocol_for_sub, Agent, AgentDescriptor,
-    PlanCtx, ThinkingForwardMode,
+    anthropic_endpoint_for_sub, canonical_thinking_tiers, endpoint_for_sub,
+    projection_plan_for_binding, protocol_for_sub, Agent, AgentDescriptor, PlanCtx, ProjectionPlan,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::{AgentBinding, ModelSpec, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -104,19 +105,103 @@ fn filter_input_modalities(raw: &[String]) -> Vec<String> {
     out
 }
 
+fn projection_for_binding(ctx: &PlanCtx<'_>, sub_id: &str, model_id: &str) -> ProjectionPlan {
+    let binding_key = format!("{sub_id}::{model_id}");
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &canonical_thinking_tiers(),
+        &binding_key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid)
+}
+
+fn thinking_wire(
+    tier_id: &str,
+    option_id: &str,
+    protocol: WireProtocol,
+    route_mode: &str,
+) -> Option<String> {
+    let native_off = tier_id == "off" && option_id == "none";
+    if route_mode == "proxy" {
+        Some(tier_id.to_string())
+    } else if native_off && protocol != WireProtocol::OpenAiChat {
+        None
+    } else {
+        Some(option_id.to_string())
+    }
+}
+
+fn apply_thinking_projection(
+    obj: &mut Map<String, Value>,
+    spec: Option<&ModelSpec>,
+    effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    route_mode: &str,
+) -> bool {
+    let levels = spec
+        .map(|spec| normalize_reasoning_levels(&spec.reasoning_levels))
+        .unwrap_or_default();
+    let has_non_off = levels.iter().any(|level| level != "none");
+    let reasoning = match projection {
+        ProjectionPlan::Map(entries) => {
+            let mut level_map: Map<String, Value> = entries
+                .iter()
+                .filter_map(|entry| {
+                    thinking_wire(
+                        &entry.tier_id,
+                        &entry.option_id,
+                        effective_proto,
+                        route_mode,
+                    )
+                    .map(|wire| (entry.tier_id.clone(), json!(wire)))
+                })
+                .collect();
+            // Step Code inherits Pi's defaults: omitted off…high entries become visible levels.
+            for tier in ["off", "minimal", "low", "medium", "high"] {
+                level_map.entry(tier.to_string()).or_insert(Value::Null);
+            }
+            obj.insert("thinkingLevelMap".into(), Value::Object(level_map));
+            true
+        }
+        ProjectionPlan::OffOnly => {
+            obj.remove("thinkingLevelMap");
+            false
+        }
+        ProjectionPlan::NativeFallback => {
+            // Explicit omission preserves Pi's model-native level discovery.
+            obj.remove("thinkingLevelMap");
+            has_non_off
+        }
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.stepcode",
+                &format!("思考档位投影回退到原生档位: {reason}"),
+            );
+            obj.remove("thinkingLevelMap");
+            has_non_off
+        }
+    };
+    obj.insert("reasoning".into(), json!(reasoning));
+    reasoning
+}
+
 /// Pi 格式的模型条目：`id` / `name` / `reasoning` / `input` / `contextWindow` / `maxTokens` / `cost` / `compat`。
 fn model_entry(
     model_id: &str,
     label: &str,
     spec: Option<&ModelSpec>,
     effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    route_mode: &str,
 ) -> Value {
     let mut obj = Map::new();
     obj.insert("id".into(), json!(model_id));
     obj.insert("name".into(), json!(label));
+    let has_reasoning =
+        apply_thinking_projection(&mut obj, spec, effective_proto, projection, route_mode);
     if let Some(spec) = spec {
-        let has_reasoning = !spec.reasoning_levels.is_empty();
-        obj.insert("reasoning".into(), json!(has_reasoning));
         obj.insert(
             "input".into(),
             json!(filter_input_modalities(&spec.input_modalities)),
@@ -144,12 +229,12 @@ fn model_entry(
                 }),
             );
         }
-        if has_reasoning && effective_proto == WireProtocol::OpenAiChat {
-            obj.insert(
-                "compat".into(),
-                json!({ "supportsReasoningEffort": true, "thinkingFormat": "openai" }),
-            );
-        }
+    }
+    if has_reasoning && effective_proto == WireProtocol::OpenAiChat {
+        obj.insert(
+            "compat".into(),
+            json!({ "supportsReasoningEffort": true, "thinkingFormat": "openai" }),
+        );
     }
     Value::Object(obj)
 }
@@ -223,6 +308,8 @@ fn build_providers(ctx: &PlanCtx<'_>) -> Result<Vec<ProviderPlan>, String> {
                 &label,
                 ctx.find_spec(&r.sub_id, &r.model_id),
                 WireProtocol::OpenAiChat,
+                projection_for_binding(ctx, &r.sub_id, &r.model_id),
+                &ctx.plan.route_mode,
             ));
             scope_items.push(format!("{PROXY_PROVIDER}/{}", r.scope_model));
         }
@@ -253,6 +340,8 @@ fn build_providers(ctx: &PlanCtx<'_>) -> Result<Vec<ProviderPlan>, String> {
             &label,
             ctx.find_spec(&r.sub_id, &r.model_id),
             r.proto,
+            projection_for_binding(ctx, &r.sub_id, &r.model_id),
+            &ctx.plan.route_mode,
         );
         if let Some(existing) = plans.iter_mut().find(|p| p.key == sub.id) {
             existing.models.push(entry);
@@ -550,6 +639,10 @@ impl Agent for StepcodeAgent {
         ThinkingForwardMode::CanonicalPassthrough
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
+    }
+
     fn default_ingress_protocol(&self) -> WireProtocol {
         WireProtocol::OpenAiChat
     }
@@ -734,6 +827,212 @@ mod tests {
         }
     }
 
+    fn sub_with_levels(id: &str, protocol: &str, levels: &[&str]) -> SubscriptionAccount {
+        let mut sub = sub(id, protocol, "https://one.example/v1", "sk-one", "m-one");
+        sub.models[0].reasoning_levels = levels.iter().map(|level| level.to_string()).collect();
+        sub
+    }
+
+    fn single_binding_plan(mode: &str) -> AgentConfigPlan {
+        let binding = AgentBinding {
+            sub_id: "one".into(),
+            model_id: "m-one".into(),
+        };
+        plan(mode, vec![binding.clone()], binding)
+    }
+
+    fn render_single_model(plan: &AgentConfigPlan, subs: &[SubscriptionAccount]) -> Value {
+        let ctx = PlanCtx {
+            plan,
+            subscriptions: subs,
+        };
+        build_providers(&ctx).unwrap()[0].models[0].clone()
+    }
+
+    #[test]
+    fn thinking_projection_is_tier_value_map() {
+        assert_eq!(
+            StepcodeAgent.thinking_projection(),
+            ThinkingProjection::TierValueMap
+        );
+    }
+
+    #[test]
+    fn thinking_projection_one_to_one_has_explicit_nulls_and_omitted_extras() {
+        let subs = vec![sub_with_levels(
+            "one",
+            "openai-completions",
+            &["none", "low", "high", "max"],
+        )];
+        let plan = single_binding_plan("direct");
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(model["reasoning"], true);
+        assert_eq!(
+            model["thinkingLevelMap"],
+            json!({
+                "off": "none",
+                "minimal": null,
+                "low": "low",
+                "medium": null,
+                "high": "high",
+                "max": "max"
+            })
+        );
+        assert!(model["thinkingLevelMap"].get("xhigh").is_none());
+    }
+
+    #[test]
+    fn thinking_projection_partial_mapping_nulls_every_unconnected_default_tier() {
+        let subs = vec![sub_with_levels(
+            "one",
+            "openai-completions",
+            &["none", "low", "high", "max"],
+        )];
+        let mut plan = single_binding_plan("direct");
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "one::m-one".into(),
+            [("high".into(), "max".into())].into_iter().collect(),
+        );
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(
+            model["thinkingLevelMap"],
+            json!({
+                "off": null,
+                "minimal": null,
+                "low": null,
+                "medium": null,
+                "high": "max"
+            })
+        );
+        assert!(model["thinkingLevelMap"].get("xhigh").is_none());
+        assert!(model["thinkingLevelMap"].get("max").is_none());
+    }
+
+    #[test]
+    fn thinking_projection_off_only_disables_reasoning_and_map() {
+        for levels in [vec![], vec!["none"]] {
+            let subs = vec![sub_with_levels("one", "openai-completions", &levels)];
+            let mut plan = single_binding_plan("direct");
+            plan.thinking_auto_map = false;
+            let model = render_single_model(&plan, &subs);
+
+            assert_eq!(model["reasoning"], false);
+            assert!(model.get("thinkingLevelMap").is_none());
+            assert!(model.get("compat").is_none());
+        }
+    }
+
+    #[test]
+    fn thinking_projection_native_fallback_preserves_native_levels() {
+        let subs = vec![sub_with_levels(
+            "one",
+            "openai-completions",
+            &["low", "high"],
+        )];
+        let mut plan = single_binding_plan("direct");
+        plan.thinking_auto_map = false;
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(model["reasoning"], true);
+        assert!(model.get("thinkingLevelMap").is_none());
+        assert_eq!(model["compat"]["supportsReasoningEffort"], true);
+
+        let no_reasoning = ModelSpec::new("plain", 100, 10, &["text"], &["none"]);
+        let model = model_entry(
+            "plain",
+            "Plain",
+            Some(&no_reasoning),
+            WireProtocol::OpenAiChat,
+            ProjectionPlan::NativeFallback,
+            "direct",
+        );
+        assert_eq!(model["reasoning"], false);
+        assert!(model.get("thinkingLevelMap").is_none());
+        assert!(model.get("compat").is_none());
+    }
+
+    #[test]
+    fn thinking_projection_invalid_mapping_falls_back_to_native() {
+        let subs = vec![sub_with_levels(
+            "one",
+            "openai-completions",
+            &["low", "high"],
+        )];
+        let mut plan = single_binding_plan("direct");
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "one::m-one".into(),
+            [("off".into(), "low".into())].into_iter().collect(),
+        );
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(model["reasoning"], true);
+        assert!(model.get("thinkingLevelMap").is_none());
+        assert_eq!(model["compat"]["supportsReasoningEffort"], true);
+    }
+
+    #[test]
+    fn thinking_projection_proxy_writes_tier_identity() {
+        let subs = vec![sub_with_levels(
+            "one",
+            "openai-completions",
+            &["none", "low", "high", "max"],
+        )];
+        let mut plan = single_binding_plan("proxy");
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "one::m-one".into(),
+            [
+                ("off".into(), "none".into()),
+                ("low".into(), "max".into()),
+                ("high".into(), "none".into()),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let model = render_single_model(&plan, &subs);
+
+        assert_eq!(
+            model["thinkingLevelMap"],
+            json!({
+                "off": "off",
+                "minimal": null,
+                "low": "low",
+                "medium": null,
+                "high": "high"
+            })
+        );
+    }
+
+    #[test]
+    fn thinking_projection_none_close_follows_protocol_and_non_off_none_stays_string() {
+        for (protocol, expected_off) in [
+            ("openai-completions", json!("none")),
+            ("openai-responses", Value::Null),
+            ("anthropic", Value::Null),
+        ] {
+            let subs = vec![sub_with_levels("one", protocol, &["none", "high"])];
+            let mut plan = single_binding_plan("direct");
+            plan.thinking_auto_map = false;
+            plan.thinking_level_mappings.insert(
+                "one::m-one".into(),
+                [
+                    ("off".into(), "none".into()),
+                    ("high".into(), "none".into()),
+                ]
+                .into_iter()
+                .collect(),
+            );
+            let model = render_single_model(&plan, &subs);
+
+            assert_eq!(model["thinkingLevelMap"]["off"], expected_off);
+            assert_eq!(model["thinkingLevelMap"]["high"], "none");
+        }
+    }
+
     struct EnvGuard {
         key: &'static str,
         prev: Option<std::ffi::OsString>,
@@ -804,6 +1103,11 @@ mod tests {
         assert_eq!(provider["models"][0]["id"], "m-one");
         assert_eq!(provider["models"][0]["reasoning"], true);
         assert_eq!(provider["models"][0]["contextWindow"], 128_000);
+        assert_eq!(provider["models"][0]["thinkingLevelMap"]["low"], "low");
+        assert!(provider["models"][0]["thinkingLevelMap"]["medium"].is_null());
+        assert!(provider["models"][0]["thinkingLevelMap"]
+            .get("xhigh")
+            .is_none());
 
         let toml = fs::read_to_string(toml_path_in(&stepcode_dir())).unwrap();
         let doc: DocumentMut = toml.parse().unwrap();
@@ -868,6 +1172,7 @@ mod tests {
             "https://anth.example"
         );
         assert!(models["providers"].get("modelswitcher").is_none());
+        assert!(models["providers"]["anth"]["models"][0]["thinkingLevelMap"]["off"].is_null());
 
         let toml = fs::read_to_string(toml_path_in(&dir)).unwrap();
         assert!(toml.starts_with("# user comment"), "comment preserved");

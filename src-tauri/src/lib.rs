@@ -186,7 +186,8 @@ pub fn run() {
             logger::info("modelswitcher.mcp", &mcp_scan_result);
             let skills_desc_state = state.clone();
             tauri::async_runtime::spawn(async move {
-                let updated = ops::skills_ops::sync_external_skill_descriptions(&skills_desc_state).await;
+                let updated =
+                    ops::skills_ops::sync_external_skill_descriptions(&skills_desc_state).await;
                 if updated > 0 {
                     logger::info(
                         "modelswitcher.skills",
@@ -199,8 +200,7 @@ pub fn run() {
                 let hub = widget_refresh_state.clone();
                 Box::pin(async move {
                     for sub in hub.subs() {
-                        if !sub.has_usable_credential()
-                            || sub.quota_mode == model::QuotaMode::None
+                        if !sub.has_usable_credential() || sub.quota_mode == model::QuotaMode::None
                         {
                             continue;
                         }
@@ -277,6 +277,7 @@ pub fn run() {
             commands::agents::set_lock_auxiliary_model,
             commands::agents::set_thinking_level_mappings,
             commands::agents::set_thinking_auto_map,
+            commands::agents::recommend_thinking_mappings,
             commands::agents::toggle_model_binding,
             commands::agents::toggle_all_models_for_sub,
             commands::agents::move_model_binding,

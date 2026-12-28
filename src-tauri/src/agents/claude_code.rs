@@ -1,7 +1,7 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, Agent, AgentDescriptor, PlanCtx,
-    ThinkingForwardMode,
+    anthropic_endpoint_for_sub, command_exists, projection_plan_for_binding, Agent,
+    AgentDescriptor, PlanCtx, ProjectionPlan, ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::WireProtocol;
 use crate::paths::{backups_dir, expand_home};
@@ -10,6 +10,122 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 pub struct ClaudeCodeAgent;
+
+fn normalize_effort_level(level: &str) -> Option<&'static str> {
+    match level {
+        "low" => Some("low"),
+        "medium" => Some("medium"),
+        "high" => Some("high"),
+        "xhigh" => Some("xhigh"),
+        "max" => Some("max"),
+        _ => None,
+    }
+}
+
+fn effort_rank(level: &str) -> u8 {
+    match level {
+        "low" => 0,
+        "medium" => 1,
+        "high" => 2,
+        "xhigh" => 3,
+        "max" => 4,
+        _ => 0,
+    }
+}
+
+fn projected_max_effort(ctx: &PlanCtx<'_>, binding_key: &str) -> Option<&'static str> {
+    let projection = projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &ClaudeCodeAgent.thinking_tiers(),
+        binding_key,
+        ThinkingProjection::AliasCap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid);
+    match projection {
+        ProjectionPlan::Map(entries) => entries
+            .iter()
+            .filter_map(|entry| normalize_effort_level(&entry.tier_id))
+            .max_by_key(|level| effort_rank(level)),
+        ProjectionPlan::OffOnly | ProjectionPlan::NativeFallback => None,
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.claude",
+                &format!("思考档位投影回退到原生行为: {}", reason),
+            );
+            None
+        }
+    }
+}
+
+fn apply_model_effort_caps(
+    root: &mut Value,
+    caps: &[(String, Option<&'static str>)],
+    previous_managed_models: &[String],
+) {
+    let Some(obj) = root.as_object_mut() else {
+        return;
+    };
+    if obj
+        .get("modelSettings")
+        .is_some_and(|value| !value.is_object())
+    {
+        crate::logger::warn(
+            "modelswitcher.agents.claude",
+            "modelSettings 不是对象，保留原配置并跳过思考上限投影",
+        );
+        return;
+    }
+    let remove_empty = {
+        let Some(settings) = obj
+            .entry("modelSettings")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return;
+        };
+        let mut empty_models = Vec::new();
+        let current_models: HashSet<&str> = caps.iter().map(|(model, _)| model.as_str()).collect();
+        for model_id in previous_managed_models {
+            if current_models.contains(model_id.as_str()) {
+                continue;
+            }
+            if let Some(entry) = settings.get_mut(model_id).and_then(Value::as_object_mut) {
+                entry.remove("maxEffortLevel");
+                if entry.is_empty() {
+                    empty_models.push(model_id.clone());
+                }
+            }
+        }
+        for (model_id, cap) in caps {
+            match cap {
+                Some(cap) => {
+                    let entry = settings
+                        .entry(model_id.clone())
+                        .or_insert_with(|| json!({}));
+                    if let Some(entry) = entry.as_object_mut() {
+                        entry.insert("maxEffortLevel".into(), json!(cap));
+                    }
+                }
+                None => {
+                    if let Some(entry) = settings.get_mut(model_id).and_then(Value::as_object_mut) {
+                        entry.remove("maxEffortLevel");
+                        if entry.is_empty() {
+                            empty_models.push(model_id.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for model_id in empty_models {
+            settings.remove(&model_id);
+        }
+        settings.is_empty()
+    };
+    if remove_empty {
+        obj.remove("modelSettings");
+    }
+}
 
 /// 更新 settings.json 中由 ModelSwitcher 管理的自定义 ENV。
 /// 先移除上一批自定义键，再写入新值，避免删除配置项后旧键残留。
@@ -117,8 +233,20 @@ pub(crate) fn render_claude_code_settings(ctx: &PlanCtx<'_>, mut root: Value) ->
     root["env"] = Value::Object(env);
 
     // 写入 modelPicker，使 Claude Code /model 列表与 ModelSwitcher 配置一致。
+    let previous_managed_models: Vec<String> = root
+        .pointer("/modelPicker/options")
+        .and_then(Value::as_array)
+        .map(|options| {
+            options
+                .iter()
+                .filter_map(|option| option.get("model").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     let mut seen = HashSet::new();
     let mut options = vec![];
+    let mut effort_caps = Vec::new();
     for b in ctx.ordered() {
         if b.model_id.is_empty() {
             continue;
@@ -139,6 +267,10 @@ pub(crate) fn render_claude_code_settings(ctx: &PlanCtx<'_>, mut root: Value) ->
         if !seen.insert(exposed_id.to_string()) {
             continue;
         }
+        effort_caps.push((
+            exposed_id.to_string(),
+            projected_max_effort(ctx, &format!("{}::{}", b.sub_id, b.model_id)),
+        ));
         let sub = ctx.find_sub(&b.sub_id);
         let spec = ctx.find_spec(&b.sub_id, &b.model_id);
         let shown = info
@@ -175,6 +307,7 @@ pub(crate) fn render_claude_code_settings(ctx: &PlanCtx<'_>, mut root: Value) ->
             "options": options,
         });
     }
+    apply_model_effort_caps(&mut root, &effort_caps, &previous_managed_models);
 
     json_pretty(&root)
 }
@@ -223,6 +356,10 @@ impl Agent for ClaudeCodeAgent {
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::AliasInherited
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::AliasCap
     }
 
     fn default_ingress_protocol(&self) -> WireProtocol {
@@ -306,6 +443,168 @@ impl Agent for ClaudeCodeAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::claude_code::ClaudeCodeUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::claude_code::ClaudeCodeUsageSource::default(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount};
+    use std::collections::BTreeMap;
+
+    fn fixture(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (AgentConfigPlan, Vec<SubscriptionAccount>) {
+        let binding = AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        };
+        let mut plan = AgentConfigPlan {
+            agent_id: "claude".into(),
+            enabled: true,
+            route_mode: mode.into(),
+            gateway_port: 18080,
+            bindings: vec![binding.clone()],
+            default_binding: binding,
+            lock_auxiliary_model: false,
+            env: Default::default(),
+            thinking_auto_map: false,
+            thinking_level_mappings: BTreeMap::from([(
+                "sub::model".into(),
+                mappings
+                    .iter()
+                    .map(|(tier, option)| (tier.to_string(), option.to_string()))
+                    .collect(),
+            )]),
+        };
+        if mappings.is_empty() {
+            plan.thinking_level_mappings.clear();
+        }
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            provider_id: "custom".into(),
+            name: "Sub".into(),
+            endpoint: "https://example.com".into(),
+            api_key: "sk-test".into(),
+            models: vec![ModelSpec::new("model", 128, 8, &["text"], levels)],
+            ..Default::default()
+        };
+        (plan, vec![sub])
+    }
+
+    #[test]
+    fn claude_code_projects_per_model_alias_ceilings_from_connected_tiers() {
+        let (mut plan, mut subs) = fixture(
+            "proxy",
+            &["none", "low", "high", "max"],
+            &[("off", "none"), ("low", "max"), ("high", "low")],
+        );
+        subs[0]
+            .models
+            .push(ModelSpec::new("other", 128, 8, &["text"], &["none", "max"]));
+        plan.bindings.push(AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "other".into(),
+        });
+        plan.thinking_level_mappings.insert(
+            "sub::other".into(),
+            BTreeMap::from([("max".into(), "max".into())]),
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let value: Value =
+            serde_json::from_str(&render_claude_code_settings(&ctx, json!({}))).unwrap();
+        assert_eq!(
+            value["modelPicker"]["options"][0]["behavesAs"],
+            "claude-sonnet-4-6"
+        );
+        assert_eq!(value["modelSettings"]["model"]["maxEffortLevel"], "high");
+        assert_eq!(value["modelSettings"]["other"]["maxEffortLevel"], "max");
+        assert!(value["modelPicker"]["options"][0]
+            .get("maxEffortLevel")
+            .is_none());
+        assert_eq!(
+            ClaudeCodeAgent.thinking_projection(),
+            ThinkingProjection::AliasCap
+        );
+    }
+
+    #[test]
+    fn claude_code_removes_stale_managed_caps_but_preserves_user_settings() {
+        let (plan, subs) = fixture("proxy", &["low", "high"], &[("low", "low")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let root = json!({
+            "modelPicker": {
+                "replaceBuiltInOptions": true,
+                "options": [{"model": "old-managed", "label": "Old"}]
+            },
+            "modelSettings": {
+                "old-managed": {"maxEffortLevel": "max"},
+                "user-model": {"maxEffortLevel": "high", "temperature": 0.2}
+            }
+        });
+        let value: Value = serde_json::from_str(&render_claude_code_settings(&ctx, root)).unwrap();
+        assert!(value["modelSettings"].get("old-managed").is_none());
+        assert_eq!(
+            value["modelSettings"]["user-model"]["maxEffortLevel"],
+            "high"
+        );
+        assert_eq!(value["modelSettings"]["user-model"]["temperature"], 0.2);
+    }
+
+    #[test]
+    fn claude_code_invalid_projection_keeps_behaves_as_without_a_cap() {
+        let (plan, subs) = fixture("direct", &["low", "high"], &[("off", "low")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let value: Value =
+            serde_json::from_str(&render_claude_code_settings(&ctx, json!({}))).unwrap();
+        assert_eq!(
+            value["modelPicker"]["options"][0]["behavesAs"],
+            "claude-sonnet-4-6"
+        );
+        assert!(value.get("modelSettings").is_none());
+    }
+
+    #[test]
+    fn claude_code_native_fallback_removes_only_managed_cap_fields() {
+        let (plan, subs) = fixture("direct", &["low", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let root = json!({
+            "modelSettings": {
+                "model": {"maxEffortLevel": "high", "autoCompactWindow": 200000},
+                "other": {"maxEffortLevel": "max"}
+            }
+        });
+        let value: Value = serde_json::from_str(&render_claude_code_settings(&ctx, root)).unwrap();
+        assert!(value["modelSettings"]["model"]
+            .get("maxEffortLevel")
+            .is_none());
+        assert_eq!(value["modelSettings"]["model"]["autoCompactWindow"], 200000);
+        assert_eq!(value["modelSettings"]["other"]["maxEffortLevel"], "max");
+
+        let (plan, subs) = fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let value: Value =
+            serde_json::from_str(&render_claude_code_settings(&ctx, json!({}))).unwrap();
+        assert!(value.get("modelSettings").is_none());
     }
 }

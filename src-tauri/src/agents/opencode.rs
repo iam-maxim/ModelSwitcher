@@ -1,7 +1,7 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    application_exists, command_exists, Agent, AgentDescriptor,
-    CurrentConfigView, PlanCtx, ThinkingForwardMode,
+    application_exists, command_exists, projection_plan_for_binding, Agent, AgentDescriptor,
+    CurrentConfigView, PlanCtx, ProjectionPlan, ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::WireProtocol;
 use crate::paths::{backups_dir, expand_home};
@@ -12,6 +12,22 @@ pub struct OpenCodeAgent;
 
 const JSONC_PATH: &str = "~/.config/opencode/opencode.jsonc";
 const JSON_PATH: &str = "~/.config/opencode/opencode.json";
+
+fn projection_for_binding(ctx: &PlanCtx<'_>, binding_key: &str) -> ProjectionPlan {
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(|error| {
+        eprintln!(
+            "[ModelSwitcher] OpenCode 思考档位投影无效，回退原生档位（{binding_key}）：{error}"
+        );
+        ProjectionPlan::NativeFallback
+    })
+}
 
 fn primary_path() -> String {
     if expand_home(JSONC_PATH).is_file() {
@@ -77,7 +93,12 @@ impl OpenCodeAgent {
                 let label = info
                     .map(|v| v.display_name.as_str())
                     .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
-                models.insert(exposed_id.to_string(), model_spec_to_opencode(spec, label));
+                let projection =
+                    projection_for_binding(ctx, &format!("{}::{}", b.sub_id, b.model_id));
+                models.insert(
+                    exposed_id.to_string(),
+                    model_spec_to_opencode_projected(spec, label, projection, true),
+                );
             }
             cst_set_prop(
                 &providers,
@@ -157,7 +178,10 @@ impl OpenCodeAgent {
                     .get(&(b.sub_id.clone(), b.model_id.clone()))
                     .map(|v| v.display_name.as_str())
                     .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
-                entry["models"][b.model_id.clone()] = model_spec_to_opencode(spec, display_name);
+                let projection =
+                    projection_for_binding(ctx, &format!("{}::{}", b.sub_id, b.model_id));
+                entry["models"][b.model_id.clone()] =
+                    model_spec_to_opencode_projected(spec, display_name, projection, false);
             }
             for (k, _) in &built {
                 current_keys.insert(k.clone());
@@ -214,8 +238,7 @@ impl Agent for OpenCodeAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("opencode")
-            || application_exists(&["OpenCode"])
+        command_exists("opencode") || application_exists(&["OpenCode"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -237,6 +260,10 @@ impl Agent for OpenCodeAgent {
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
     }
 
     fn default_ingress_protocol(&self) -> WireProtocol {
@@ -342,9 +369,7 @@ impl Agent for OpenCodeAgent {
                                 .and_then(|v| v.to_serde_value())
                                 .and_then(|v| {
                                     v.as_str().map(|s| {
-                                        managed_keys
-                                            .iter()
-                                            .any(|k| s.starts_with(&format!("{k}/")))
+                                        managed_keys.iter().any(|k| s.starts_with(&format!("{k}/")))
                                     })
                                 })
                                 .unwrap_or(false)
@@ -427,6 +452,156 @@ impl Agent for OpenCodeAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::opencode::OpenCodeUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::opencode::OpenCodeUsageSource::default(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::thinking::ProjectedTier;
+    use crate::model::{AgentConfigPlan, ModelSpec, SubscriptionAccount};
+
+    fn partial_projection() -> ProjectionPlan {
+        ProjectionPlan::Map(vec![
+            ProjectedTier {
+                tier_id: "off".into(),
+                option_id: "none".into(),
+            },
+            ProjectedTier {
+                tier_id: "low".into(),
+                option_id: "max".into(),
+            },
+            ProjectedTier {
+                tier_id: "high".into(),
+                option_id: "minimal".into(),
+            },
+            ProjectedTier {
+                tier_id: "xhigh".into(),
+                option_id: "none".into(),
+            },
+        ])
+    }
+
+    fn full_spec() -> ModelSpec {
+        ModelSpec::new(
+            "demo",
+            128,
+            16,
+            &["text"],
+            &["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        )
+    }
+
+    #[test]
+    fn opencode_direct_replaces_auto_variants_with_connected_tiers() {
+        assert_eq!(
+            OpenCodeAgent.thinking_projection(),
+            ThinkingProjection::TierValueMap
+        );
+        let model = model_spec_to_opencode_projected(
+            Some(&full_spec()),
+            "Demo",
+            partial_projection(),
+            false,
+        );
+        assert_eq!(
+            model["variants"],
+            json!([
+                { "id": "off", "settings": { "reasoningEffort": "none" } },
+                { "id": "low", "settings": { "reasoningEffort": "max" } },
+                { "id": "high", "settings": { "reasoningEffort": "minimal" } },
+                { "id": "xhigh", "settings": { "reasoningEffort": "none" } },
+            ])
+        );
+        assert_eq!(
+            model["capabilities"]["reasoning"],
+            json!({ "supported": true })
+        );
+    }
+
+    #[test]
+    fn opencode_proxy_variants_send_tier_identity() {
+        let model = model_spec_to_opencode_projected(
+            Some(&full_spec()),
+            "Demo",
+            partial_projection(),
+            true,
+        );
+        assert_eq!(
+            model["variants"],
+            json!([
+                { "id": "off", "settings": { "reasoningEffort": "off" } },
+                { "id": "low", "settings": { "reasoningEffort": "low" } },
+                { "id": "high", "settings": { "reasoningEffort": "high" } },
+                { "id": "xhigh", "settings": { "reasoningEffort": "xhigh" } },
+            ])
+        );
+        assert_eq!(
+            model["capabilities"]["reasoning"],
+            json!({ "supported": true })
+        );
+    }
+
+    #[test]
+    fn opencode_off_only_disables_reasoning_and_omits_variants() {
+        let model = model_spec_to_opencode_projected(
+            Some(&full_spec()),
+            "Demo",
+            ProjectionPlan::OffOnly,
+            false,
+        );
+        assert_eq!(
+            model["capabilities"]["reasoning"],
+            json!({ "supported": false })
+        );
+        assert!(model.get("variants").is_none());
+    }
+
+    #[test]
+    fn opencode_native_fallback_keeps_current_effort_list() {
+        let spec = ModelSpec::new("demo", 128, 16, &["text"], &["none", "low", "high"]);
+        let model = model_spec_to_opencode_projected(
+            Some(&spec),
+            "Demo",
+            ProjectionPlan::NativeFallback,
+            false,
+        );
+        assert_eq!(
+            model["capabilities"]["reasoning"],
+            json!({ "supported": true, "toggle": true, "effort": ["low", "high"] })
+        );
+        assert!(model.get("variants").is_none());
+    }
+
+    #[test]
+    fn opencode_invalid_projection_logs_and_falls_back_to_native() {
+        let mut plan: AgentConfigPlan = serde_json::from_str(r#"{"agentId":"opencode"}"#).unwrap();
+        plan.thinking_auto_map = false;
+        plan.thinking_level_mappings.insert(
+            "sub::model".into(),
+            std::collections::BTreeMap::from([("off".into(), "high".into())]),
+        );
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            models: vec![ModelSpec::new(
+                "model",
+                128,
+                16,
+                &["text"],
+                &["none", "high"],
+            )],
+            ..Default::default()
+        };
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        assert_eq!(
+            projection_for_binding(&ctx, "sub::model"),
+            ProjectionPlan::NativeFallback
+        );
     }
 }

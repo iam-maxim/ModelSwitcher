@@ -333,6 +333,14 @@ export const zhCN = {
   "thinking.cancelSelectAria": "取消选择",
   "thinking.footerHint": "未映射档位保持透传；同一档位仅保留一条映射，同一原生配置可关联多个档位。",
   "thinking.hiddenNoThinking": "已隐藏 {{count}} 个未开启思考能力的模型。",
+  "thinking.directMapEnabled": "直写模式会直接把映射值写入 Harness 配置；保存后无需本地网关。",
+  "thinking.directListLocked": "当前 Harness 在直写模式下只能写入模型原生档位名。请切换到「本地路由」后编辑 Harness 档位。",
+  "thinking.gatewayOnly": "当前 Harness 无法在原生配置中声明思考档位，映射仅在本地路由运行时生效。",
+  "thinking.aliasOnly": "当前 Harness 通过别名模型继承档位，只能截断上限，不能完整投影每条连线。",
+  "thinking.emptyFallback": "当前未配置映射，Harness 按模型原生档位透传。",
+  "thinking.saving": "正在保存并应用思考档位映射…",
+  "thinking.saveFailed": "思考档位映射操作失败：{{errors}}",
+  "thinking.unmatched": "以下模型档位无法在 Harness 上暴露：{{items}}",
 
   // Pool
   "pool.sidebarTitle": "订阅列表（{{count}}）",

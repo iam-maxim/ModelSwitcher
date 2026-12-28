@@ -7,7 +7,8 @@ use super::credentials::{GATEWAY_API_KEY_ENV, MANAGED_CRED_PREFIX};
 use super::patch::serialize_insert_block;
 use crate::agents::config_io::{normalize_input_modalities, normalize_reasoning_levels};
 use crate::agents::{
-    anthropic_endpoint_for_sub, endpoint_for_sub, ExposedBindingInfo, PlanCtx,
+    anthropic_endpoint_for_sub, endpoint_for_sub, projection_plan_for_binding, ExposedBindingInfo,
+    PlanCtx, ProjectionPlan, ThinkingProjection,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 
@@ -15,6 +16,38 @@ pub(crate) struct BuiltModelsPlan {
     pub block_yaml: String,
     pub managed_creds: BTreeMap<String, String>,
     pub default_pair: Option<(String, String)>,
+    pub default_supported_tiers: Option<HashSet<String>>,
+}
+
+fn projected_tier_ids(ctx: &PlanCtx<'_>, binding: &AgentBinding) -> HashSet<String> {
+    let key = format!("{}::{}", binding.sub_id, binding.model_id);
+    match projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        &key,
+        ThinkingProjection::TierValueMap,
+    ) {
+        Ok(ProjectionPlan::Map(entries)) => {
+            entries.into_iter().map(|entry| entry.tier_id).collect()
+        }
+        Ok(ProjectionPlan::OffOnly) => HashSet::from(["off".to_string()]),
+        Ok(ProjectionPlan::NativeFallback) | Ok(ProjectionPlan::Invalid(_)) | Err(_) => ctx
+            .find_spec(&binding.sub_id, &binding.model_id)
+            .map(|spec| {
+                normalize_reasoning_levels(&spec.reasoning_levels)
+                    .into_iter()
+                    .map(|level| {
+                        if level == "none" {
+                            "off".to_string()
+                        } else {
+                            level
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
 }
 
 fn resolve_sub_protocol(sub: Option<&SubscriptionAccount>) -> WireProtocol {
@@ -87,8 +120,10 @@ fn dsh_model_value(
     label: &str,
     spec: Option<&ModelSpec>,
     effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    route_mode: &str,
 ) -> Mapping {
-    let model = Mapping::new();
+    let mut model = Mapping::new();
     model.set("id", model_id);
     if !label.trim().is_empty() {
         model.set("name", label);
@@ -107,27 +142,94 @@ fn dsh_model_value(
         }
         model.set("input", input_seq);
 
-        let levels = normalize_reasoning_levels(&spec.reasoning_levels);
-        let has_non_off = levels.iter().any(|l| l.as_str() != "none");
-        if has_non_off {
-            let efforts = Mapping::new();
-            for level in &levels {
-                if level == "none" {
-                    efforts.set("off", Option::<&str>::None);
-                } else {
-                    efforts.set(level.as_str(), level.as_str());
+        match projection {
+            ProjectionPlan::Map(entries) => {
+                let efforts = Mapping::new();
+                let mut has_non_off = false;
+                for entry in entries {
+                    if entry.tier_id != "off" {
+                        has_non_off = true;
+                    }
+                    efforts.set(
+                        entry.tier_id.as_str(),
+                        dsh_wire(
+                            &entry.tier_id,
+                            &entry.option_id,
+                            effective_proto,
+                            route_mode,
+                        ),
+                    );
+                }
+                if has_non_off {
+                    model.set("reasoningEfforts", efforts);
+                    if effective_proto == WireProtocol::OpenAiChat {
+                        let compat = Mapping::new();
+                        compat.set("supportsReasoningEffort", true);
+                        compat.set("thinkingFormat", "openai");
+                        model.set("compat", compat);
+                    }
                 }
             }
-            model.set("reasoningEfforts", efforts);
-            if effective_proto == WireProtocol::OpenAiChat {
-                let compat = Mapping::new();
-                compat.set("supportsReasoningEffort", true);
-                compat.set("thinkingFormat", "openai");
-                model.set("compat", compat);
+            ProjectionPlan::OffOnly => {
+                model.set("reasoningEfforts", false);
+            }
+            ProjectionPlan::NativeFallback => {
+                write_native_dsh_efforts(&mut model, spec, effective_proto);
+            }
+            ProjectionPlan::Invalid(reason) => {
+                crate::logger::warn(
+                    "modelswitcher.agents.dsh",
+                    &format!("思考档位投影回退到原生档位: {}", reason),
+                );
+                write_native_dsh_efforts(&mut model, spec, effective_proto);
             }
         }
     }
     model
+}
+
+fn dsh_wire(
+    tier_id: &str,
+    option_id: &str,
+    protocol: WireProtocol,
+    route_mode: &str,
+) -> Option<String> {
+    let native_off = tier_id == "off" && option_id == "none";
+    if route_mode == "proxy" {
+        if native_off && protocol != WireProtocol::OpenAiChat {
+            None
+        } else {
+            Some(tier_id.to_string())
+        }
+    } else if native_off && protocol != WireProtocol::OpenAiChat {
+        None
+    } else {
+        Some(option_id.to_string())
+    }
+}
+
+fn write_native_dsh_efforts(model: &mut Mapping, spec: &ModelSpec, protocol: WireProtocol) {
+    let levels = normalize_reasoning_levels(&spec.reasoning_levels);
+    let has_non_off = levels.iter().any(|level| level != "none");
+    if !has_non_off {
+        model.set("reasoningEfforts", false);
+        return;
+    }
+    let efforts = Mapping::new();
+    for level in levels {
+        if level == "none" {
+            efforts.set("off", dsh_wire("off", "none", protocol, "direct"));
+        } else {
+            efforts.set(level.as_str(), level.as_str());
+        }
+    }
+    model.set("reasoningEfforts", efforts);
+    if protocol == WireProtocol::OpenAiChat {
+        let compat = Mapping::new();
+        compat.set("supportsReasoningEffort", true);
+        compat.set("thinkingFormat", "openai");
+        model.set("compat", compat);
+    }
 }
 
 fn proxy_route_identity(
@@ -202,7 +304,23 @@ fn build_dsh_models(
         let label = info
             .map(|v| v.display_name.as_str())
             .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
-        models.push(dsh_model_value(exposed_id, label, spec, effective_proto));
+        let binding_key = format!("{}::{}", b.sub_id, b.model_id);
+        let projection = projection_plan_for_binding(
+            ctx.plan,
+            ctx.subscriptions,
+            &crate::agents::canonical_thinking_tiers(),
+            &binding_key,
+            ThinkingProjection::TierValueMap,
+        )
+        .unwrap_or_else(ProjectionPlan::Invalid);
+        models.push(dsh_model_value(
+            exposed_id,
+            label,
+            spec,
+            effective_proto,
+            projection,
+            &ctx.plan.route_mode,
+        ));
     }
     models
 }
@@ -219,6 +337,7 @@ pub(crate) fn build_models_plan(ctx: &PlanCtx<'_>) -> BuiltModelsPlan {
             block_yaml: String::new(),
             managed_creds: BTreeMap::new(),
             default_pair: None,
+            default_supported_tiers: None,
         };
     }
 
@@ -243,7 +362,11 @@ pub(crate) fn build_models_plan(ctx: &PlanCtx<'_>) -> BuiltModelsPlan {
         );
 
         let mut default_pair = None;
-        let def_binding = if !plan.default_binding.model_id.is_empty() {
+        let def_binding = if !plan.default_binding.model_id.is_empty()
+            && ordered.iter().any(|binding| {
+                binding.sub_id == plan.default_binding.sub_id
+                    && binding.model_id == plan.default_binding.model_id
+            }) {
             &plan.default_binding
         } else {
             &ordered[0]
@@ -299,6 +422,7 @@ pub(crate) fn build_models_plan(ctx: &PlanCtx<'_>) -> BuiltModelsPlan {
             block_yaml: serialize_insert_block(rows),
             managed_creds,
             default_pair,
+            default_supported_tiers: Some(projected_tier_ids(ctx, def_binding)),
         };
     }
 
@@ -360,29 +484,27 @@ pub(crate) fn build_models_plan(ctx: &PlanCtx<'_>) -> BuiltModelsPlan {
         ));
     }
 
-    let default_pair = {
-        let cand = if !plan.default_binding.model_id.is_empty() {
-            Some(&plan.default_binding)
-        } else {
-            ordered.first()
-        };
-        cand.and_then(|b| {
-            sub_route_keys
-                .get(&b.sub_id)
-                .map(|route_key| (route_key.clone(), b.model_id.clone()))
-        })
-        .or_else(|| {
-            ordered.iter().find_map(|b| {
-                sub_route_keys
-                    .get(&b.sub_id)
-                    .map(|route_key| (route_key.clone(), b.model_id.clone()))
-            })
-        })
-    };
+    let default_binding = if !plan.default_binding.model_id.is_empty() {
+        Some(&plan.default_binding)
+    } else {
+        ordered.first()
+    }
+    .filter(|binding| sub_route_keys.contains_key(&binding.sub_id))
+    .or_else(|| {
+        ordered
+            .iter()
+            .find(|binding| sub_route_keys.contains_key(&binding.sub_id))
+    });
+    let default_pair = default_binding.and_then(|b| {
+        sub_route_keys
+            .get(&b.sub_id)
+            .map(|route_key| (route_key.clone(), b.model_id.clone()))
+    });
 
     BuiltModelsPlan {
         block_yaml: serialize_insert_block(rows),
         managed_creds,
         default_pair,
+        default_supported_tiers: default_binding.map(|binding| projected_tier_ids(ctx, binding)),
     }
 }

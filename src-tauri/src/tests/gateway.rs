@@ -96,7 +96,13 @@ fn router_resolves_disambiguated_duplicate_models_across_subscriptions() {
     };
     let dsh = agents::registry().get("dsh").unwrap();
 
-    let r1 = resolve_route(&subs, std::slice::from_ref(&plan), dsh.as_ref(), "dsh", "glm-5.3@zhipu");
+    let r1 = resolve_route(
+        &subs,
+        std::slice::from_ref(&plan),
+        dsh.as_ref(),
+        "dsh",
+        "glm-5.3@zhipu",
+    );
     assert!(r1.found);
     assert_eq!(r1.sub.unwrap().id, "sub_zhipu");
     assert_eq!(r1.model_id, "glm-5.3");
@@ -112,7 +118,13 @@ fn router_resolves_disambiguated_duplicate_models_across_subscriptions() {
     assert_eq!(r2.sub.unwrap().id, "sub_or");
     assert_eq!(r2.model_id, "glm-5.3");
 
-    let r3 = resolve_route(&subs, std::slice::from_ref(&plan), dsh.as_ref(), "dsh", "glm-5.4");
+    let r3 = resolve_route(
+        &subs,
+        std::slice::from_ref(&plan),
+        dsh.as_ref(),
+        "dsh",
+        "glm-5.4",
+    );
     assert!(r3.found);
     assert_eq!(r3.sub.unwrap().id, "sub_or");
     assert_eq!(r3.model_id, "glm-5.4");
@@ -130,7 +142,6 @@ fn router_resolves_disambiguated_duplicate_models_across_subscriptions() {
     assert_eq!(ids, vec!["glm-5.3@zhipu", "glm-5.3@openrouter", "glm-5.4"]);
 }
 
-
 #[test]
 fn http_chunked_request_body_decoder_handles_multi_chunk() {
     let chunked = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
@@ -140,7 +151,6 @@ fn http_chunked_request_body_decoder_handles_multi_chunk() {
     // Incomplete chunked body returns None
     assert!(try_decode_chunked(b"5\r\nhel").is_none());
 }
-
 
 // =========================================================================
 // 4. End-to-End Local HTTP Gateway Integration Tests
@@ -737,7 +747,13 @@ async fn gateway_antigravity_openai_stream_with_image_to_openai_chat() {
         name: "Funde".into(),
         endpoint: format!("http://127.0.0.1:{}/v1", up_port),
         api_key: "sk-test".into(),
-        models: vec![ModelSpec::new("Qwen-Next", 200, 16, &["text", "image"], &[])],
+        models: vec![ModelSpec::new(
+            "Qwen-Next",
+            200,
+            16,
+            &["text", "image"],
+            &[],
+        )],
         ..Default::default()
     };
 
@@ -763,8 +779,13 @@ async fn gateway_antigravity_openai_stream_with_image_to_openai_chat() {
 
     // Simulate a clipboard screenshot: a local file carried as a file:// image_url reference,
     // which the gateway must hydrate into an inline data URI before forwarding.
-    let img_path = std::env::temp_dir().join(format!("antigravity-shot-{}.png", std::process::id()));
-    std::fs::write(&img_path, [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]).unwrap();
+    let img_path =
+        std::env::temp_dir().join(format!("antigravity-shot-{}.png", std::process::id()));
+    std::fs::write(
+        &img_path,
+        [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+    )
+    .unwrap();
     let img_url = format!("file://{}", img_path.to_string_lossy());
 
     let body = json!({
@@ -803,7 +824,6 @@ async fn gateway_antigravity_openai_stream_with_image_to_openai_chat() {
     );
     assert!(resp_text.contains("It is a red square."));
 }
-
 
 #[tokio::test]
 async fn gateway_pi_route_chat_and_responses() {
@@ -1472,13 +1492,34 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         route_mode: "proxy".into(),
         gateway_port: 18080,
         bindings: vec![
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_ocgo".into(), model_id: "glm-5.3".into() },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_ocgo".into(),
+                model_id: "glm-5.3".into(),
+            },
         ],
         default_binding: AgentBinding {
             sub_id: "sub_zhipu".into(),
@@ -1489,7 +1530,10 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         thinking_auto_map: true,
         thinking_level_mappings: Default::default(),
     };
-    let app = crate::state::AppInner::new_in_memory(vec![sub_default.clone(), sub_target], vec![plan.clone()]);
+    let app = crate::state::AppInner::new_in_memory(
+        vec![sub_default.clone(), sub_target],
+        vec![plan.clone()],
+    );
 
     // 1. 模拟 Claude Desktop 切换模型时的 set_model 校验探测（max_tokens=1, stream=false, content-block 数组 + system 计费头）
     let probe_body = json!({
@@ -1555,9 +1599,18 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         route_mode: "proxy".into(),
         gateway_port: 18080,
         bindings: vec![
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_zhipu".into(), model_id: "glm-5.4".into() },
-            AgentBinding { sub_id: "sub_haiku".into(), model_id: "haiku-model".into() },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_zhipu".into(),
+                model_id: "glm-5.4".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_haiku".into(),
+                model_id: "haiku-model".into(),
+            },
         ],
         default_binding: AgentBinding {
             sub_id: "sub_zhipu".into(),
@@ -1586,7 +1639,10 @@ async fn e2e_claude_desktop_set_model_probe_keeps_target_when_default_rate_limit
         .await
         .expect("title background task should still redirect to default_binding")
         .unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&up_title).unwrap()["model"], "glm-5.4");
+    assert_eq!(
+        serde_json::from_str::<Value>(&up_title).unwrap()["model"],
+        "glm-5.4"
+    );
 }
 
 #[tokio::test]
@@ -1632,10 +1688,19 @@ async fn e2e_antigravity_openai_availability_probe_keeps_target_binding() {
         route_mode: "proxy".into(),
         gateway_port: 18080,
         bindings: vec![
-            AgentBinding { sub_id: "sub_ag_a".into(), model_id: "model-a".into() },
-            AgentBinding { sub_id: "sub_ag_b".into(), model_id: "model-b".into() },
+            AgentBinding {
+                sub_id: "sub_ag_a".into(),
+                model_id: "model-a".into(),
+            },
+            AgentBinding {
+                sub_id: "sub_ag_b".into(),
+                model_id: "model-b".into(),
+            },
         ],
-        default_binding: AgentBinding { sub_id: "sub_ag_a".into(), model_id: "model-a".into() },
+        default_binding: AgentBinding {
+            sub_id: "sub_ag_a".into(),
+            model_id: "model-a".into(),
+        },
         lock_auxiliary_model: true,
         env: Default::default(),
         thinking_auto_map: true,
@@ -1663,7 +1728,10 @@ async fn e2e_antigravity_openai_availability_probe_keeps_target_binding() {
         .await
         .expect("OpenAI availability probe should stay on model-b")
         .unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&up).unwrap()["model"], "model-b");
+    assert_eq!(
+        serde_json::from_str::<Value>(&up).unwrap()["model"],
+        "model-b"
+    );
 }
 
 // =========================================================================
@@ -2022,8 +2090,7 @@ async fn e2e_anthropic_explicit_off_mapping_removes_thinking() {
         "usage": {"input_tokens": 8, "output_tokens": 2}
     })
     .to_string();
-    let (up_port, up_rx) =
-        start_mock_upstream("200 OK", "application/json", anth_reply).await;
+    let (up_port, up_rx) = start_mock_upstream("200 OK", "application/json", anth_reply).await;
     let sub = SubscriptionAccount {
         id: "sub_glm".into(),
         provider_id: "custom".into(),
@@ -2083,18 +2150,17 @@ async fn e2e_anthropic_explicit_off_mapping_removes_thinking() {
     assert!(resp.contains("200 OK"), "{}", resp);
     let (_, up_body) = up_rx.await.unwrap();
     let up: Value = serde_json::from_str(&up_body).unwrap();
-    assert!(up.get("thinking").is_none(), "thinking must be removed: {}", up_body);
+    assert_eq!(
+        up.pointer("/thinking/type"),
+        Some(&serde_json::json!("disabled"))
+    );
     assert!(up.pointer("/output_config/effort").is_none());
 }
 
 #[tokio::test]
 async fn e2e_antigravity_custom_model_id_ending_in_high_is_not_stripped() {
-    let (up_port, up_rx) = start_mock_upstream(
-        "200 OK",
-        "application/json",
-        chat_reply_for_thinking_test(),
-    )
-    .await;
+    let (up_port, up_rx) =
+        start_mock_upstream("200 OK", "application/json", chat_reply_for_thinking_test()).await;
     let sub = SubscriptionAccount {
         id: "sub_custom".into(),
         provider_id: "custom".into(),
@@ -2257,16 +2323,14 @@ async fn gateway_command_provider_always_sends_commandcode_session_id() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        extract_hdr(&head3).as_deref(),
-        Some("explicit-cmd-ses-99")
-    );
+    assert_eq!(extract_hdr(&head3).as_deref(), Some("explicit-cmd-ses-99"));
 }
 
 #[tokio::test]
 async fn gateway_enforces_auth_origin_host_content_type_and_path_traversal() {
     let app = crate::state::AppInner::new_in_memory(vec![], vec![]);
-    app.gateway.set_expected_auth_token(Some("secret-gw-token".into()));
+    app.gateway
+        .set_expected_auth_token(Some("secret-gw-token".into()));
 
     // Missing token -> 401
     let r_no_tok = send_to_gateway_pipeline(
@@ -2290,7 +2354,10 @@ async fn gateway_enforces_auth_origin_host_content_type_and_path_traversal() {
         b"GET /route/claude/v1/models HTTP/1.1\r\nHost: 127.0.0.1:18080\r\nAuthorization: Bearer secret-gw-token\r\n\r\n",
     )
     .await;
-    assert!(r_ok_bearer.starts_with("HTTP/1.1 200"), "got: {r_ok_bearer}");
+    assert!(
+        r_ok_bearer.starts_with("HTTP/1.1 200"),
+        "got: {r_ok_bearer}"
+    );
 
     // Valid x-api-key -> passes auth gate
     let r_ok_apikey = send_to_gateway_pipeline(
@@ -2298,7 +2365,10 @@ async fn gateway_enforces_auth_origin_host_content_type_and_path_traversal() {
         b"GET /route/claude/v1/models HTTP/1.1\r\nHost: localhost:18080\r\nx-api-key: secret-gw-token\r\n\r\n",
     )
     .await;
-    assert!(r_ok_apikey.starts_with("HTTP/1.1 200"), "got: {r_ok_apikey}");
+    assert!(
+        r_ok_apikey.starts_with("HTTP/1.1 200"),
+        "got: {r_ok_apikey}"
+    );
 
     // Origin header -> 403
     let r_origin = send_to_gateway_pipeline(
@@ -2333,11 +2403,8 @@ async fn gateway_enforces_auth_origin_host_content_type_and_path_traversal() {
     assert!(r_trav.starts_with("HTTP/1.1 400"), "got: {r_trav}");
 
     // Health endpoint remains unauthenticated
-    let r_health = send_to_gateway_pipeline(
-        app,
-        b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
-    )
-    .await;
+    let r_health =
+        send_to_gateway_pipeline(app, b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert!(r_health.starts_with("HTTP/1.1 200"), "got: {r_health}");
 }
 
@@ -2459,7 +2526,9 @@ async fn e2e_gateway_records_started_ts_response_id_and_session_kind() {
     );
     let _ = send_to_gateway_pipeline(app.clone(), req1.as_bytes()).await;
 
-    let b2 = json!({"model":"deepseek-chat","stream":true,"messages":[{"role":"user","content":"hi"}]}).to_string();
+    let b2 =
+        json!({"model":"deepseek-chat","stream":true,"messages":[{"role":"user","content":"hi"}]})
+            .to_string();
     let req2 = format!(
         "POST /route/omp/v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
         b2.len(),

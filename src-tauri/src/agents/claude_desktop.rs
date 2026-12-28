@@ -1,7 +1,8 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, Agent, AgentDescriptor, CurrentConfigView,
-    PlanCtx, ThinkingForwardMode,
+    anthropic_endpoint_for_sub, application_exists, projection_plan_for_binding, Agent,
+    AgentDescriptor, CurrentConfigView, PlanCtx, ProjectionPlan, ThinkingForwardMode,
+    ThinkingProjection,
 };
 use crate::model::WireProtocol;
 use crate::paths::backups_dir;
@@ -104,6 +105,31 @@ fn effort_rank(level: &str) -> u8 {
 
 fn normalize_effort_level(raw: &str) -> Option<&'static str> {
     EFFORT_LEVELS.iter().copied().find(|&l| l == raw)
+}
+
+fn projected_max_effort(ctx: &PlanCtx<'_>, binding_key: &str) -> Option<&'static str> {
+    let projection = projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &ClaudeDesktopAgent.thinking_tiers(),
+        binding_key,
+        ThinkingProjection::AliasCap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid);
+    match projection {
+        ProjectionPlan::Map(entries) => entries
+            .iter()
+            .filter_map(|entry| normalize_effort_level(&entry.tier_id))
+            .max_by_key(|level| effort_rank(level)),
+        ProjectionPlan::OffOnly | ProjectionPlan::NativeFallback => None,
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.claude-desktop",
+                &format!("思考档位投影回退到原生行为: {}", reason),
+            );
+            None
+        }
+    }
 }
 
 fn profile_path() -> PathBuf {
@@ -230,6 +256,10 @@ impl Agent for ClaudeDesktopAgent {
         ThinkingForwardMode::AliasInherited
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::AliasCap
+    }
+
     fn default_ingress_protocol(&self) -> WireProtocol {
         WireProtocol::Anthropic
     }
@@ -310,6 +340,9 @@ impl Agent for ClaudeDesktopAgent {
             if let Some(behaves) = alias_behaves_as(&alias) {
                 m["behavesAs"] = json!(behaves);
             }
+            if let Some(cap) = projected_max_effort(ctx, &format!("{}::{}", b.sub_id, b.model_id)) {
+                m["maxEffort"] = json!(cap);
+            }
             // 上游目录里的模型窗口够大才声明 1M，与 behavesAs 无关：behavesAs 只是让桌面端
             // 认得这个别名（并继承目标模型的档位），窗口按条目声明走。
             // 窗口不够就不声明——声明是纯承诺，桌面端会照此发请求，上游接不住会在长对话
@@ -327,14 +360,18 @@ impl Agent for ClaudeDesktopAgent {
         }
         // 静态 inferenceModels 覆盖 picker 主列表；modelDiscoveryEnabled=true 仍保留 capability 通道（Effort 档位依赖 discovery /v1/models 响应）。
         root["modelDiscoveryEnabled"] = json!(true);
-        // 全局默认 effort 档位；各模型的可用档位上限仍由 behavesAs 指向的 Claude 模型目录决定。
-        if let Some(level) = ordered
+        // 全局默认 effort 不能高于任一已投影模型的上限；没有投影时回退原生最高档。
+        let projected_default = ordered
+            .iter()
+            .filter_map(|b| projected_max_effort(ctx, &format!("{}::{}", b.sub_id, b.model_id)))
+            .min_by_key(|l| effort_rank(l));
+        let native_default = ordered
             .iter()
             .filter_map(|b| ctx.find_spec(&b.sub_id, &b.model_id))
             .filter_map(|s| s.reasoning_levels.last())
             .filter_map(|l| normalize_effort_level(l))
-            .max_by_key(|l| effort_rank(l))
-        {
+            .max_by_key(|l| effort_rank(l));
+        if let Some(level) = projected_default.or(native_default) {
             root["defaultModelEffort"] = json!(level);
         }
         root["disableDeploymentModeChooser"] = json!(true);
@@ -408,7 +445,8 @@ impl Agent for ClaudeDesktopAgent {
                 let mut root = read_jsonc_strict(&path)?;
                 if root.is_object() {
                     root["deploymentMode"] = json!("1p");
-                    let _ = crate::util::write_atomic_mode_0600(&path, json_pretty(&root).as_bytes());
+                    let _ =
+                        crate::util::write_atomic_mode_0600(&path, json_pretty(&root).as_bytes());
                 }
             }
         }
@@ -506,21 +544,139 @@ impl Agent for ClaudeDesktopAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::claude_desktop::ClaudeDesktopUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::claude_desktop::ClaudeDesktopUsageSource::default(),
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::model::{AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount};
+    use crate::tests::TempHomeGuard;
+    use std::collections::BTreeMap;
+
     #[cfg(windows)]
     #[test]
     fn windows_third_party_dir_lives_in_local_appdata() {
-        use super::{claude_desktop_dir, env_path};
         if let Some(local) = env_path("LOCALAPPDATA") {
             assert_eq!(claude_desktop_dir(true), local.join("Claude-3p"));
         }
         if let Some(roaming) = env_path("APPDATA") {
             assert_eq!(claude_desktop_dir(false), roaming.join("Claude"));
         }
+    }
+
+    fn fixture(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (AgentConfigPlan, Vec<SubscriptionAccount>) {
+        let binding = AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        };
+        let mut plan = AgentConfigPlan {
+            agent_id: "claude-desktop".into(),
+            enabled: true,
+            route_mode: mode.into(),
+            gateway_port: 18080,
+            bindings: vec![binding.clone()],
+            default_binding: binding,
+            lock_auxiliary_model: false,
+            env: Default::default(),
+            thinking_auto_map: false,
+            thinking_level_mappings: BTreeMap::from([(
+                "sub::model".into(),
+                mappings
+                    .iter()
+                    .map(|(tier, option)| (tier.to_string(), option.to_string()))
+                    .collect(),
+            )]),
+        };
+        if mappings.is_empty() {
+            plan.thinking_level_mappings.clear();
+        }
+        let sub = SubscriptionAccount {
+            id: "sub".into(),
+            provider_id: "custom".into(),
+            name: "Sub".into(),
+            endpoint: "https://example.com".into(),
+            api_key: "sk-test".into(),
+            models: vec![ModelSpec::new("model", 128, 8, &["text"], levels)],
+            ..Default::default()
+        };
+        (plan, vec![sub])
+    }
+
+    #[test]
+    fn claude_desktop_projects_per_entry_alias_ceilings() {
+        let (mut plan, mut subs) = fixture(
+            "proxy",
+            &["none", "low", "high", "max"],
+            &[("off", "none"), ("low", "max"), ("high", "low")],
+        );
+        subs[0]
+            .models
+            .push(ModelSpec::new("other", 128, 8, &["text"], &["none", "max"]));
+        plan.bindings.push(AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "other".into(),
+        });
+        plan.thinking_level_mappings.insert(
+            "sub::other".into(),
+            BTreeMap::from([("max".into(), "max".into())]),
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        let dir = std::env::temp_dir().join(format!(
+            "modelswitcher-claude-desktop-projection-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _guard = TempHomeGuard::set(&dir);
+        let value: Value = serde_json::from_str(&ClaudeDesktopAgent.preview_config(&ctx)).unwrap();
+        assert_eq!(
+            value["inferenceModels"][0]["behavesAs"],
+            "claude-sonnet-5-5"
+        );
+        assert_eq!(value["inferenceModels"][0]["maxEffort"], "high");
+        assert_eq!(value["inferenceModels"][1]["maxEffort"], "max");
+        assert_eq!(value["defaultModelEffort"], "high");
+        assert_eq!(
+            ClaudeDesktopAgent.thinking_projection(),
+            ThinkingProjection::AliasCap
+        );
+    }
+
+    #[test]
+    fn claude_desktop_invalid_projection_keeps_behaves_as_without_a_cap() {
+        let (plan, subs) = fixture("direct", &["low", "high"], &[("off", "low")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(projected_max_effort(&ctx, "sub::model"), None);
+    }
+
+    #[test]
+    fn claude_desktop_off_only_and_native_fallback_have_no_alias_cap() {
+        let (plan, subs) = fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(projected_max_effort(&ctx, "sub::model"), None);
+
+        let (plan, subs) = fixture("direct", &["low", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(projected_max_effort(&ctx, "sub::model"), None);
     }
 }

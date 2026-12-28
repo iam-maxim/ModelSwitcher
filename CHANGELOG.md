@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.7.5] - 2026-12-29
+
+### 问题修复
+- 修复思考档位映射未写入 Harness 配置的问题；DSH 现已按有效连线投影 `reasoningEfforts`，本地路由写恒等档位名并由网关完成唯一一次映射。
+- 「智能推荐」与自动映射改为一对一就近匹配：语义同名优先，剩余档位只连接非 Off 的最近空位，无法暴露的模型档位明确提示。
+- 网关对未连线且模型不支持的档位增加就近兜底；显式关闭不会被兜底开启。
+- 修正 OpenAI Chat、Responses、Anthropic 的 `none` 关闭语义，避免仅删除字段导致上游沿用默认思考。
+- 思考映射保存新增可表达性校验、已保存/已应用状态与结构化错误；仅 Off 映射到非 none、L 类直写非恒等映射会被拒绝。
+- DSH 同步配置前检查 profile 默认思考档位，失效时提示用户重选，不再静默改写。
+
+### 其他
+- 按 Harness 原生能力逐步补齐 Pi、Step Code、omp、OpenCode、Kilo Code、MiMo Code、Grok Build CLI、ZCode、Codex、Kimi Code、Qwen Code、WorkBuddy、Claude Code、Claude Desktop 与 Antigravity 的思考档位投影/能力提示。
+
 ## [v0.7.2] - 2026-12-28
 
 ### 问题修复

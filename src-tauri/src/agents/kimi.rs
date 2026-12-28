@@ -5,8 +5,9 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub, protocol_for_sub,
-    sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
+    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub, projection_plan_for_binding,
+    protocol_for_sub, sanitize_ascii_slug, Agent, AgentDescriptor, PlanCtx, ProjectionPlan,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::{AgentBinding, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -15,7 +16,6 @@ use std::path::PathBuf;
 use toml_edit::{Array, DocumentMut, Item, Table};
 
 pub struct KimiAgent;
-
 
 fn config_template() -> String {
     match std::env::var("KIMI_CODE_HOME") {
@@ -317,17 +317,18 @@ fn render(ctx: &PlanCtx<'_>) -> Result<String, String> {
             let context = i64::from(context).saturating_mul(1000).max(1);
             model.insert("max_context_size", toml_edit::value(context));
             model.insert("display_name", toml_edit::value(&display));
-            if let Some(spec) = spec {
-                let efforts: Vec<String> = normalize_reasoning_levels(&spec.reasoning_levels)
-                    .into_iter()
-                    .filter(|level| level != "none")
-                    .collect();
-                if !efforts.is_empty() {
-                    let mut arr = Array::new();
-                    for effort in &efforts {
-                        arr.push(effort.as_str());
-                    }
-                    model.insert("support_efforts", toml_edit::value(arr));
+            if let Some((efforts, off)) = projected_efforts(
+                ctx,
+                &format!("{}::{}", binding.sub_id, binding.model_id),
+                spec,
+            ) {
+                let mut arr = Array::new();
+                for effort in &efforts {
+                    arr.push(effort.as_str());
+                }
+                model.insert("support_efforts", toml_edit::value(arr));
+                if off {
+                    model.insert("off_effort", toml_edit::value("none"));
                 }
             }
             doc["models"]
@@ -350,6 +351,53 @@ fn render(ctx: &PlanCtx<'_>) -> Result<String, String> {
         rendered.push('\n');
     }
     Ok(rendered)
+}
+
+fn projected_efforts(
+    ctx: &PlanCtx<'_>,
+    binding_key: &str,
+    spec: Option<&crate::model::ModelSpec>,
+) -> Option<(Vec<String>, bool)> {
+    let native = spec
+        .map(|spec| normalize_reasoning_levels(&spec.reasoning_levels))
+        .unwrap_or_default();
+    let projection = projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierNameList,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid);
+    let native_efforts = || {
+        let efforts = native
+            .iter()
+            .filter(|level| level.as_str() != "none")
+            .cloned()
+            .collect();
+        let off = native.iter().any(|level| level == "none");
+        (efforts, off)
+    };
+    match projection {
+        ProjectionPlan::Map(entries) => {
+            let efforts = entries
+                .iter()
+                .filter(|entry| entry.tier_id != "off")
+                .map(|entry| entry.tier_id.clone())
+                .collect();
+            let off = entries.iter().any(|entry| entry.tier_id == "off");
+            Some((efforts, off))
+        }
+        ProjectionPlan::OffOnly => Some((Vec::new(), true)),
+        ProjectionPlan::NativeFallback => (!native.is_empty()).then(native_efforts),
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.kimi",
+                &format!("思考档位投影回退到原生档位: {}", reason),
+            );
+            Some(native_efforts())
+        }
+    }
 }
 
 fn strip_file() -> Result<(), String> {
@@ -380,6 +428,10 @@ impl Agent for KimiAgent {
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierNameList
     }
 
     fn id(&self) -> &str {
@@ -450,7 +502,9 @@ impl Agent for KimiAgent {
     }
 
     fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
-        Some(Box::new(crate::usage_import::kimi::KimiUsageSource::default()))
+        Some(Box::new(
+            crate::usage_import::kimi::KimiUsageSource::default(),
+        ))
     }
 }
 
@@ -460,6 +514,7 @@ mod tests {
     use crate::model::{AgentConfigPlan, ModelSpec, SubscriptionAccount};
     use crate::tests::TempHomeGuard;
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     struct EnvGuard(&'static str);
     impl Drop for EnvGuard {
@@ -636,5 +691,112 @@ mod tests {
         assert!(text.contains("modelswitcher-alpha"));
         assert!(text.contains("modelswitcher-beta"));
         assert!(!text.contains("api_key_env"));
+    }
+
+    fn projection_fixture(
+        mode: &str,
+        levels: &[&str],
+        mappings: &[(&str, &str)],
+    ) -> (AgentConfigPlan, Vec<SubscriptionAccount>) {
+        let binding = AgentBinding {
+            sub_id: "sub".into(),
+            model_id: "model".into(),
+        };
+        let mut plan = plan(mode, vec![binding.clone()], binding);
+        plan.thinking_auto_map = false;
+        if !mappings.is_empty() {
+            plan.thinking_level_mappings = BTreeMap::from([(
+                "sub::model".into(),
+                mappings
+                    .iter()
+                    .map(|(tier, option)| (tier.to_string(), option.to_string()))
+                    .collect(),
+            )]);
+        }
+        let mut sub = sub(
+            "sub",
+            "openai-completions",
+            "https://example.com/v1",
+            "sk-test",
+            "model",
+        );
+        sub.models[0].reasoning_levels = levels.iter().map(|level| level.to_string()).collect();
+        (plan, vec![sub])
+    }
+
+    #[test]
+    fn kimi_proxy_projects_connected_tiers_and_native_off() {
+        let (plan, subs) = projection_fixture(
+            "proxy",
+            &["none", "low", "high", "max"],
+            &[("off", "none"), ("low", "max"), ("high", "low")],
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            Some((vec!["low".into(), "high".into()], true))
+        );
+        assert_eq!(
+            KimiAgent.thinking_projection(),
+            ThinkingProjection::TierNameList
+        );
+    }
+
+    #[test]
+    fn kimi_direct_non_identity_falls_back_to_native_efforts() {
+        let (plan, subs) =
+            projection_fixture("direct", &["none", "low", "high", "max"], &[("low", "max")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            Some((vec!["low".into(), "high".into(), "max".into()], true))
+        );
+    }
+
+    #[test]
+    fn kimi_off_only_and_native_fallback_are_distinct() {
+        let (plan, subs) = projection_fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            Some((Vec::new(), true))
+        );
+
+        let (plan, subs) = projection_fixture("direct", &["low", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        assert_eq!(
+            projected_efforts(&ctx, "sub::model", ctx.find_spec("sub", "model")),
+            Some((vec!["low".into(), "high".into()], false))
+        );
+        assert_eq!(projected_efforts(&ctx, "sub::model", None), None);
+    }
+
+    #[test]
+    fn kimi_off_only_writes_empty_efforts_and_off_effort() {
+        let dir = temp_home("off-only");
+        let _guard = TempHomeGuard::set(&dir);
+        let (plan, subs) = projection_fixture("direct", &["none"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: &subs,
+        };
+        KimiAgent.setup(&ctx).unwrap();
+        let text = std::fs::read_to_string(dir.join(".kimi-code/config.toml")).unwrap();
+        let doc: DocumentMut = text.parse().unwrap();
+        let model = doc["models"]["model"].as_table().unwrap();
+        assert!(model["support_efforts"].as_array().unwrap().is_empty());
+        assert_eq!(model["off_effort"].as_str(), Some("none"));
     }
 }

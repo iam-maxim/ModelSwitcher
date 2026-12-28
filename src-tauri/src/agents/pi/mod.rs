@@ -1,7 +1,8 @@
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, application_exists, command_exists,
-    endpoint_for_sub, Agent, AgentDescriptor, PlanCtx, ThinkingForwardMode,
+    anthropic_endpoint_for_sub, application_exists, canonical_thinking_tiers, command_exists,
+    endpoint_for_sub, projection_plan_for_binding, Agent, AgentDescriptor, PlanCtx, ProjectionPlan,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -102,12 +103,96 @@ fn filter_pi_modalities(raw: &[String]) -> Vec<String> {
     out
 }
 
+fn projection_for_binding(ctx: &PlanCtx<'_>, sub_id: &str, model_id: &str) -> ProjectionPlan {
+    let binding_key = format!("{sub_id}::{model_id}");
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &canonical_thinking_tiers(),
+        &binding_key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(ProjectionPlan::Invalid)
+}
+
+fn thinking_wire(
+    tier_id: &str,
+    option_id: &str,
+    protocol: WireProtocol,
+    route_mode: &str,
+) -> Option<String> {
+    let native_off = tier_id == "off" && option_id == "none";
+    if route_mode == "proxy" {
+        Some(tier_id.to_string())
+    } else if native_off && protocol != WireProtocol::OpenAiChat {
+        None
+    } else {
+        Some(option_id.to_string())
+    }
+}
+
+fn apply_thinking_projection(
+    obj: &mut Map<String, Value>,
+    spec: Option<&ModelSpec>,
+    effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    route_mode: &str,
+) -> bool {
+    let levels = spec
+        .map(|spec| normalize_reasoning_levels(&spec.reasoning_levels))
+        .unwrap_or_default();
+    let has_non_off = levels.iter().any(|level| level != "none");
+    let reasoning = match projection {
+        ProjectionPlan::Map(entries) => {
+            let mut level_map: Map<String, Value> = entries
+                .iter()
+                .filter_map(|entry| {
+                    thinking_wire(
+                        &entry.tier_id,
+                        &entry.option_id,
+                        effective_proto,
+                        route_mode,
+                    )
+                    .map(|wire| (entry.tier_id.clone(), json!(wire)))
+                })
+                .collect();
+            // Pi defaults omitted off…high entries to visible levels; xhigh/max stay omitted.
+            for tier in ["off", "minimal", "low", "medium", "high"] {
+                level_map.entry(tier.to_string()).or_insert(Value::Null);
+            }
+            obj.insert("thinkingLevelMap".into(), Value::Object(level_map));
+            true
+        }
+        ProjectionPlan::OffOnly => {
+            obj.remove("thinkingLevelMap");
+            false
+        }
+        ProjectionPlan::NativeFallback => {
+            // Explicit omission lets Pi derive the model's native levels instead of inheriting a stale map.
+            obj.remove("thinkingLevelMap");
+            has_non_off
+        }
+        ProjectionPlan::Invalid(reason) => {
+            crate::logger::warn(
+                "modelswitcher.agents.pi",
+                &format!("思考档位投影回退到原生档位: {reason}"),
+            );
+            obj.remove("thinkingLevelMap");
+            has_non_off
+        }
+    };
+    obj.insert("reasoning".into(), json!(reasoning));
+    reasoning
+}
+
 fn model_spec_to_pi(
     model_id: &str,
     label: &str,
     spec: Option<&ModelSpec>,
     per_model_api: Option<&str>,
     effective_proto: WireProtocol,
+    projection: ProjectionPlan,
+    route_mode: &str,
 ) -> Value {
     let mut obj = Map::new();
     obj.insert("id".into(), json!(model_id));
@@ -115,9 +200,9 @@ fn model_spec_to_pi(
     if let Some(api) = per_model_api.filter(|s| !s.is_empty()) {
         obj.insert("api".into(), json!(api));
     }
+    let has_reasoning =
+        apply_thinking_projection(&mut obj, spec, effective_proto, projection, route_mode);
     if let Some(spec) = spec {
-        let has_reasoning = !spec.reasoning_levels.is_empty();
-        obj.insert("reasoning".into(), json!(has_reasoning));
         obj.insert(
             "input".into(),
             json!(filter_pi_modalities(&spec.input_modalities)),
@@ -145,12 +230,12 @@ fn model_spec_to_pi(
                 }),
             );
         }
-        if has_reasoning && effective_proto == WireProtocol::OpenAiChat {
-            obj.insert(
-                "compat".into(),
-                json!({ "supportsReasoningEffort": true, "thinkingFormat": "openai" }),
-            );
-        }
+    }
+    if has_reasoning && effective_proto == WireProtocol::OpenAiChat {
+        obj.insert(
+            "compat".into(),
+            json!({ "supportsReasoningEffort": true, "thinkingFormat": "openai" }),
+        );
     }
     Value::Object(obj)
 }
@@ -222,6 +307,8 @@ fn build_models_json_with_managed(
                 spec,
                 per_model_api,
                 effective_proto,
+                projection_for_binding(ctx, &b.sub_id, &b.model_id),
+                &plan.route_mode,
             ));
         }
         current_managed.insert("modelswitcher".into());
@@ -271,7 +358,15 @@ fn build_models_json_with_managed(
                                 .get(&(sid.clone(), b.model_id.clone()))
                                 .map(|v| v.display_name.as_str())
                                 .unwrap_or_else(|| ctx.model_display_name(&sid, &b.model_id));
-                            model_spec_to_pi(&b.model_id, label, spec, None, sub_proto)
+                            model_spec_to_pi(
+                                &b.model_id,
+                                label,
+                                spec,
+                                None,
+                                sub_proto,
+                                projection_for_binding(ctx, &sid, &b.model_id),
+                                &plan.route_mode,
+                            )
                         })
                         .collect()
                 })
@@ -358,7 +453,11 @@ fn restore_backup_in(backup_root: &Path, key: &str, real: &Path) -> Result<bool,
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                return Err(format!("删除生成的配置文件失败：{} ({})", real.display(), e))
+                return Err(format!(
+                    "删除生成的配置文件失败：{} ({})",
+                    real.display(),
+                    e
+                ))
             }
         }
         let _ = fs::remove_file(&absent);
@@ -619,8 +718,7 @@ impl Agent for PiAgent {
     }
 
     fn is_installed(&self) -> bool {
-        command_exists("pi")
-            || application_exists(&["Pi Agent", "Pi Desktop", "pi-desktop"])
+        command_exists("pi") || application_exists(&["Pi Agent", "Pi Desktop", "pi-desktop"])
     }
 
     fn descriptor(&self) -> AgentDescriptor {
@@ -647,15 +745,15 @@ impl Agent for PiAgent {
     // ---- Thinking tiers ----
 
     fn thinking_tiers(&self) -> Vec<crate::agents::HarnessThinkingTier> {
-        // 该 harness 的目录不包含 minimal 档；关闭 + low/medium/high/xhigh/max。
         crate::agents::canonical_thinking_tiers()
-            .into_iter()
-            .filter(|t| t.id != "minimal")
-            .collect()
     }
 
     fn thinking_forward_mode(&self) -> ThinkingForwardMode {
         ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
     }
 
     fn default_ingress_protocol(&self) -> WireProtocol {
@@ -705,7 +803,6 @@ impl Agent for PiAgent {
         Some(Box::new(crate::usage_import::pi::PiUsageSource::default()))
     }
 }
-
 
 #[cfg(test)]
 mod tests;

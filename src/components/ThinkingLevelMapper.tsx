@@ -18,7 +18,6 @@ import { useI18n } from "../i18n";
 import {
   buildDragPreviewPath,
   buildRibbonPath,
-  buildRecommendedMappings,
   type BindingKey,
   type CanonicalReasoningLevel,
   type MappingItem,
@@ -26,6 +25,7 @@ import {
   type SemanticTone,
   type ThinkingTier,
 } from "../utils/thinkingMapping";
+import type { ThinkingProjection } from "../api";
 import "./ThinkingLevelMapper.css";
 
 export interface ThinkingLevelMapperProps {
@@ -34,9 +34,14 @@ export interface ThinkingLevelMapperProps {
   tiers: ThinkingTier[];
   mappings: MappingItem[];
   routeMode: "proxy" | "direct";
+  projection?: ThinkingProjection;
   disabled?: boolean;
   autoMapping?: boolean;
   onAutoMappingChange?: (enabled: boolean) => void;
+  onRecommend: () => void;
+  saveState?: "idle" | "saving" | "saved" | "error";
+  saveErrors?: string[];
+  unmatched?: Record<BindingKey, string[]>;
   onChange: (nextMappings: MappingItem[]) => void;
   onOpenPool?: () => void;
 }
@@ -137,9 +142,14 @@ export function ThinkingLevelMapper({
   tiers,
   mappings,
   routeMode,
+  projection = "gatewayOnly",
   disabled = false,
   autoMapping = true,
   onAutoMappingChange,
+  onRecommend,
+  saveState = "idle",
+  saveErrors = [],
+  unmatched = {},
   onChange,
   onOpenPool,
 }: ThinkingLevelMapperProps) {
@@ -147,6 +157,9 @@ export function ThinkingLevelMapper({
   const { settings } = useSnapshot();
   const { t } = useI18n();
   const dark = isDarkMode(settings);
+  const directListLocked = routeMode === "direct" && projection === "tierNameList";
+  const editorDisabled = disabled || directListLocked || saveState === "saving";
+  const unmatchedEntries = Object.entries(unmatched).filter(([, items]) => items.length > 0);
   const filterId = `thinking-drag-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
   const sourceRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -289,7 +302,7 @@ export function ThinkingLevelMapper({
 
   const commitMapping = useCallback(
     (source: SourcePoint, tierId: string) => {
-      if (disabled || !tiers.some((tier) => tier.id === tierId)) return;
+      if (editorDisabled || !tiers.some((tier) => tier.id === tierId)) return;
       const sourceModel = modelByKey.get(source.bindingKey);
       if (!sourceModel?.options.some((option) => option.id === source.optionId)) return;
       const existing = validMappings.find((mapping) => mappingKey(mapping) === mappingKey({ bindingKey: source.bindingKey, tierId }));
@@ -306,7 +319,7 @@ export function ThinkingLevelMapper({
       showFeedback(existing ? t("thinking.replaced") : t("thinking.created"));
       clearInteraction();
     },
-    [clearInteraction, disabled, modelByKey, onChange, showFeedback, t, tiers, validMappings]
+    [clearInteraction, editorDisabled, modelByKey, onChange, showFeedback, t, tiers, validMappings]
   );
 
   const layoutTargetsRef = useRef(layout.targets);
@@ -316,15 +329,15 @@ export function ThinkingLevelMapper({
 
   const removeMapping = useCallback(
     (mapping: MappingItem) => {
-      if (disabled) return;
+      if (editorDisabled) return;
       onChange(validMappings.filter((item) => mappingKey(item) !== mappingKey(mapping)));
       showFeedback(t("thinking.disconnected"));
     },
-    [disabled, onChange, showFeedback, t, validMappings]
+    [editorDisabled, onChange, showFeedback, t, validMappings]
   );
 
   const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, source: SourcePoint) => {
-    if (disabled || event.button !== 0) return;
+    if (editorDisabled || event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const initial: DragState = {
       pointerId: event.pointerId,
@@ -341,7 +354,7 @@ export function ThinkingLevelMapper({
   };
 
   const activateSource = (source: SourcePoint) => {
-    if (disabled) return;
+    if (editorDisabled) return;
     if (selectedSource?.bindingKey === source.bindingKey && selectedSource.optionId === source.optionId) {
       clearInteraction();
       return;
@@ -351,7 +364,7 @@ export function ThinkingLevelMapper({
   };
 
   const activateTarget = (tierId: string) => {
-    if (disabled) return;
+    if (editorDisabled) return;
     if (selectedSource) commitMapping(selectedSource, tierId);
   };
 
@@ -634,7 +647,7 @@ export function ThinkingLevelMapper({
         </div>
         <Switch
           checked={autoMapping}
-          disabled={disabled}
+          disabled={editorDisabled}
           onChange={(checked) => onAutoMappingChange?.(checked)}
           aria-label={t("thinking.autoMap")}
         />
@@ -642,10 +655,9 @@ export function ThinkingLevelMapper({
           <Button
             size="small"
             icon={<ThunderboltOutlined />}
-            disabled={disabled || models.length === 0 || tiers.length === 0}
+            disabled={editorDisabled || models.length === 0 || tiers.length === 0}
             onClick={() => {
-              onChange(buildRecommendedMappings(models, tiers));
-              showFeedback(t("thinking.autoRecommendApplied"));
+              onRecommend();
               clearInteraction();
             }}
           >
@@ -654,7 +666,7 @@ export function ThinkingLevelMapper({
           <Button
             size="small"
             icon={<DeleteOutlined />}
-            disabled={disabled || validMappings.length === 0}
+            disabled={editorDisabled || validMappings.length === 0}
             onClick={() => {
               onChange([]);
               showFeedback(t("thinking.cleared"));
@@ -666,11 +678,42 @@ export function ThinkingLevelMapper({
         </div>}
       </div>
 
-      {routeMode !== "proxy" && (
+      {routeMode === "direct" && projection === "tierValueMap" && (
         <Alert
           type="info"
           showIcon
-          message={t("thinking.directWarning")}
+          message={t("thinking.directMapEnabled")}
+        />
+      )}
+      {directListLocked && (
+        <Alert type="warning" showIcon message={t("thinking.directListLocked")} />
+      )}
+      {projection === "gatewayOnly" && (
+        <Alert type="warning" showIcon message={t("thinking.gatewayOnly")} />
+      )}
+      {projection === "aliasCap" && (
+        <Alert type="warning" showIcon message={t("thinking.aliasOnly")} />
+      )}
+      {!autoMapping && mappings.length === 0 && (
+        <Alert type="info" showIcon message={t("thinking.emptyFallback")} />
+      )}
+      {unmatchedEntries.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          message={t("thinking.unmatched", {
+            items: unmatchedEntries
+              .map(([key, items]) => `${key}: ${items.join(", ")}`)
+              .join("；"),
+          })}
+        />
+      )}
+      {saveState === "saving" && <Alert type="info" showIcon message={t("thinking.saving")} />}
+      {saveState === "error" && (
+        <Alert
+          type="error"
+          showIcon
+          message={t("thinking.saveFailed", { errors: saveErrors.join("；") })}
         />
       )}
 
@@ -714,9 +757,9 @@ export function ThinkingLevelMapper({
                       }}
                       className="thinking-level-mapper__source"
                       style={toneStyle}
-                      disabled={disabled}
+                      disabled={editorDisabled}
                       data-selected={selected}
-                      data-disabled={disabled}
+                      data-disabled={editorDisabled}
                       aria-pressed={selected}
                       aria-label={t("thinking.optionAria", { label: sourceLabel(model, option.id) })}
                       title={t("thinking.optionTitle", { model: model.name, option: option.label, count: linkedCount })}
@@ -815,7 +858,7 @@ export function ThinkingLevelMapper({
                   key={`hit-${key}`}
                   className="thinking-level-mapper__ribbon-group"
                   role="button"
-                  tabIndex={disabled ? -1 : 0}
+                  tabIndex={editorDisabled ? -1 : 0}
                   aria-label={label}
                   style={{ pointerEvents: "auto", cursor: "pointer", outline: "none" }}
                   onPointerEnter={() => setHovered({ mapping: ribbon.mapping })}
@@ -875,10 +918,10 @@ export function ThinkingLevelMapper({
                   }}
                   className="thinking-level-mapper__target"
                   style={toneStyle}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   data-active={selectedTierId === tier.id || (!!selectedSource && !dragState?.moved)}
                   data-covered={models.length > 0 && coveredCount === models.length}
-                  data-disabled={disabled}
+                  data-disabled={editorDisabled}
                   aria-label={t("thinking.tierAria", {
                     label: tier.label,
                     desc: tier.desc,

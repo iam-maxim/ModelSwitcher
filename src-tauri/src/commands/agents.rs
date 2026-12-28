@@ -6,7 +6,10 @@ pub(crate) async fn get_agent_version(agent_id: String) -> Option<String> {
 }
 
 #[tauri::command]
-pub(crate) fn toggle_agent_enabled(app: tauri::State<'_, App>, agent_id: String) -> Result<String, String> {
+pub(crate) fn toggle_agent_enabled(
+    app: tauri::State<'_, App>,
+    agent_id: String,
+) -> Result<String, String> {
     crate::ops::agents_ops::toggle_agent_enabled(&app.inner().clone(), &agent_id)
 }
 
@@ -24,7 +27,7 @@ pub(crate) fn set_thinking_level_mappings(
     app: tauri::State<'_, App>,
     agent_id: String,
     mappings: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
-) -> Result<String, String> {
+) -> Result<crate::ops::agents_ops::ThinkingSaveResult, String> {
     crate::ops::agents_ops::set_thinking_level_mappings(&app.inner().clone(), &agent_id, mappings)
 }
 
@@ -33,8 +36,28 @@ pub(crate) fn set_thinking_auto_map(
     app: tauri::State<'_, App>,
     agent_id: String,
     enabled: bool,
-) -> Result<String, String> {
+) -> Result<crate::ops::agents_ops::ThinkingSaveResult, String> {
     crate::ops::agents_ops::set_thinking_auto_map(&app.inner().clone(), &agent_id, enabled)
+}
+
+#[tauri::command]
+pub(crate) fn recommend_thinking_mappings(
+    app: tauri::State<'_, App>,
+    agent_id: String,
+) -> Result<crate::agents::ThinkingRecommendation, String> {
+    let agent = crate::agents::registry()
+        .get(&agent_id)
+        .ok_or("未知 Agent")?;
+    let plan = app.find_plan(&agent_id).ok_or("未知 Agent")?;
+    let tiers = agent.thinking_tiers();
+    if tiers.is_empty() {
+        return Err("该 Agent 不支持思考档位映射".into());
+    }
+    Ok(crate::agents::recommend_thinking_mappings(
+        &plan,
+        &app.subs(),
+        &tiers,
+    ))
 }
 
 #[tauri::command]
@@ -53,7 +76,12 @@ pub(crate) fn toggle_model_binding(
     sub_id: String,
     model_id: String,
 ) -> Result<String, String> {
-    crate::ops::agents_ops::toggle_model_binding(&app.inner().clone(), &agent_id, &sub_id, &model_id)
+    crate::ops::agents_ops::toggle_model_binding(
+        &app.inner().clone(),
+        &agent_id,
+        &sub_id,
+        &model_id,
+    )
 }
 
 #[tauri::command]
@@ -72,7 +100,12 @@ pub(crate) fn move_model_binding(
     from_index: usize,
     to_index: usize,
 ) -> Result<String, String> {
-    crate::ops::agents_ops::move_model_binding(&app.inner().clone(), &agent_id, from_index, to_index)
+    crate::ops::agents_ops::move_model_binding(
+        &app.inner().clone(),
+        &agent_id,
+        from_index,
+        to_index,
+    )
 }
 
 #[tauri::command]
@@ -99,12 +132,17 @@ pub(crate) fn sync_agent_config(
 }
 
 #[tauri::command]
-pub(crate) fn read_agent_config_file(agent_id: String) -> Result<crate::agents::CurrentConfigView, String> {
+pub(crate) fn read_agent_config_file(
+    agent_id: String,
+) -> Result<crate::agents::CurrentConfigView, String> {
     crate::ops::agents_ops::read_agent_config_file(&agent_id)
 }
 
 #[tauri::command]
-pub(crate) fn reset_agent_to_default(app: tauri::State<'_, App>, agent_id: String) -> Result<String, String> {
+pub(crate) fn reset_agent_to_default(
+    app: tauri::State<'_, App>,
+    agent_id: String,
+) -> Result<String, String> {
     crate::ops::agents_ops::reset_agent_to_default(&app.inner().clone(), &agent_id)
 }
 

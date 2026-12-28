@@ -7,8 +7,9 @@
 
 use crate::agents::config_io::*;
 use crate::agents::{
-    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub, protocol_for_sub, Agent,
-    AgentDescriptor, CurrentConfigView, PlanCtx, ThinkingForwardMode,
+    anthropic_endpoint_for_sub, command_exists, endpoint_for_sub, projection_plan_for_binding,
+    protocol_for_sub, Agent, AgentDescriptor, CurrentConfigView, PlanCtx, ProjectionPlan,
+    ThinkingForwardMode, ThinkingProjection,
 };
 use crate::model::{AgentBinding, ModelSpec, SubscriptionAccount, WireProtocol};
 use crate::paths::{backups_dir, expand_home};
@@ -132,12 +133,23 @@ fn active_bindings(ctx: &PlanCtx<'_>) -> Vec<AgentBinding> {
 }
 
 /// 模型条目：`name` / `tool_call` / `reasoning` / `limit.context` / `limit.output`。
-fn model_entry(label: &str, spec: Option<&ModelSpec>) -> Value {
+fn model_entry(
+    label: &str,
+    spec: Option<&ModelSpec>,
+    projection: ProjectionPlan,
+    proxy: bool,
+) -> Value {
     let mut obj = Map::new();
     obj.insert("name".into(), json!(label));
     obj.insert("tool_call".into(), json!(true));
+    let has_reasoning = match &projection {
+        ProjectionPlan::Map(_) => true,
+        ProjectionPlan::OffOnly => false,
+        ProjectionPlan::NativeFallback | ProjectionPlan::Invalid(_) => {
+            spec.is_some_and(|spec| !spec.reasoning_levels.is_empty())
+        }
+    };
     if let Some(spec) = spec {
-        let has_reasoning = !spec.reasoning_levels.is_empty();
         obj.insert("reasoning".into(), json!(has_reasoning));
         let mut limit = Map::new();
         if spec.context_limit_k > 0 {
@@ -156,7 +168,37 @@ fn model_entry(label: &str, spec: Option<&ModelSpec>) -> Value {
             obj.insert("limit".into(), Value::Object(limit));
         }
     }
+    if let ProjectionPlan::Map(entries) = projection {
+        let variants: Map<String, Value> = entries
+            .into_iter()
+            .map(|entry| {
+                let wire = if proxy {
+                    entry.tier_id.as_str()
+                } else {
+                    entry.option_id.as_str()
+                };
+                (entry.tier_id.clone(), json!({ "reasoningEffort": wire }))
+            })
+            .collect();
+        obj.insert("variants".into(), Value::Object(variants));
+    }
     Value::Object(obj)
+}
+
+fn projection_for_binding(ctx: &PlanCtx<'_>, binding_key: &str) -> ProjectionPlan {
+    projection_plan_for_binding(
+        ctx.plan,
+        ctx.subscriptions,
+        &crate::agents::canonical_thinking_tiers(),
+        binding_key,
+        ThinkingProjection::TierValueMap,
+    )
+    .unwrap_or_else(|error| {
+        eprintln!(
+            "[ModelSwitcher] Kilo Code 思考档位投影无效，回退原生档位（{binding_key}）：{error}"
+        );
+        ProjectionPlan::NativeFallback
+    })
 }
 
 struct ProviderPlan {
@@ -194,9 +236,15 @@ fn build_providers(ctx: &PlanCtx<'_>) -> Result<Vec<ProviderPlan>, String> {
             let label = info
                 .map(|v| v.display_name.as_str())
                 .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
+            let projection = projection_for_binding(ctx, &format!("{}::{}", b.sub_id, b.model_id));
             models.insert(
                 exposed_id.to_string(),
-                model_entry(label, ctx.find_spec(&b.sub_id, &b.model_id)),
+                model_entry(
+                    label,
+                    ctx.find_spec(&b.sub_id, &b.model_id),
+                    projection,
+                    true,
+                ),
             );
         }
         plans.push(ProviderPlan {
@@ -221,7 +269,13 @@ fn build_providers(ctx: &PlanCtx<'_>) -> Result<Vec<ProviderPlan>, String> {
             .get(&(b.sub_id.clone(), b.model_id.clone()))
             .map(|v| v.display_name.as_str())
             .unwrap_or_else(|| ctx.model_display_name(&b.sub_id, &b.model_id));
-        let entry = model_entry(label, ctx.find_spec(&b.sub_id, &b.model_id));
+        let projection = projection_for_binding(ctx, &format!("{}::{}", b.sub_id, b.model_id));
+        let entry = model_entry(
+            label,
+            ctx.find_spec(&b.sub_id, &b.model_id),
+            projection,
+            false,
+        );
         if let Some(existing) = plans.iter_mut().find(|p| p.key == sub.id) {
             existing.models.insert(b.model_id.clone(), entry);
             continue;
@@ -406,6 +460,10 @@ impl Agent for KiloAgent {
         ThinkingForwardMode::CanonicalPassthrough
     }
 
+    fn thinking_projection(&self) -> ThinkingProjection {
+        ThinkingProjection::TierValueMap
+    }
+
     fn default_ingress_protocol(&self) -> WireProtocol {
         WireProtocol::OpenAiChat
     }
@@ -505,8 +563,123 @@ impl Agent for KiloAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::thinking::ProjectedTier;
     use crate::model::{AgentConfigPlan, ModelSpec, SubscriptionAccount};
     use crate::tests::{PlanCtxHelper, TempHomeGuard};
+
+    fn partial_projection() -> ProjectionPlan {
+        ProjectionPlan::Map(vec![
+            ProjectedTier {
+                tier_id: "off".into(),
+                option_id: "none".into(),
+            },
+            ProjectedTier {
+                tier_id: "low".into(),
+                option_id: "max".into(),
+            },
+            ProjectedTier {
+                tier_id: "high".into(),
+                option_id: "minimal".into(),
+            },
+            ProjectedTier {
+                tier_id: "xhigh".into(),
+                option_id: "none".into(),
+            },
+        ])
+    }
+
+    fn full_spec() -> ModelSpec {
+        ModelSpec::new(
+            "demo",
+            128,
+            16,
+            &["text"],
+            &["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+        )
+    }
+
+    #[test]
+    fn kilo_direct_projects_only_connected_tiers_and_mapped_options() {
+        assert_eq!(
+            KiloAgent.thinking_projection(),
+            ThinkingProjection::TierValueMap
+        );
+        let model = model_entry("Demo", Some(&full_spec()), partial_projection(), false);
+        assert_eq!(model["reasoning"], true);
+        assert_eq!(
+            model["variants"],
+            json!({
+                "off": { "reasoningEffort": "none" },
+                "low": { "reasoningEffort": "max" },
+                "high": { "reasoningEffort": "minimal" },
+                "xhigh": { "reasoningEffort": "none" },
+            })
+        );
+    }
+
+    #[test]
+    fn kilo_proxy_variants_send_tier_identity() {
+        let model = model_entry("Demo", Some(&full_spec()), partial_projection(), true);
+        assert_eq!(
+            model["variants"],
+            json!({
+                "off": { "reasoningEffort": "off" },
+                "low": { "reasoningEffort": "low" },
+                "high": { "reasoningEffort": "high" },
+                "xhigh": { "reasoningEffort": "xhigh" },
+            })
+        );
+    }
+
+    #[test]
+    fn kilo_off_only_disables_reasoning_and_omits_variants() {
+        let model = model_entry("Demo", Some(&full_spec()), ProjectionPlan::OffOnly, false);
+        assert_eq!(model["reasoning"], false);
+        assert!(model.get("variants").is_none());
+    }
+
+    #[test]
+    fn kilo_native_fallback_keeps_current_reasoning_boolean() {
+        let reasoning = model_entry(
+            "Demo",
+            Some(&full_spec()),
+            ProjectionPlan::NativeFallback,
+            false,
+        );
+        assert_eq!(reasoning["reasoning"], true);
+        assert!(reasoning.get("variants").is_none());
+
+        let plain = ModelSpec::new("plain", 128, 16, &["text"], &[]);
+        let model = model_entry("Plain", Some(&plain), ProjectionPlan::NativeFallback, false);
+        assert_eq!(model["reasoning"], false);
+        assert!(model.get("variants").is_none());
+    }
+
+    #[test]
+    fn kilo_invalid_projection_logs_and_falls_back_to_native() {
+        let bindings = vec![AgentBinding {
+            sub_id: "one".into(),
+            model_id: "m-one".into(),
+        }];
+        let mut p = plan("direct", bindings.clone(), bindings[0].clone());
+        p.thinking_auto_map = false;
+        p.thinking_level_mappings.insert(
+            "one::m-one".into(),
+            std::collections::BTreeMap::from([("off".into(), "high".into())]),
+        );
+        let subs = vec![sub(
+            "one",
+            "openai-completions",
+            "https://one.example/v1",
+            "sk-one",
+            "m-one",
+        )];
+        let ctx = p.pipe_ctx(&subs);
+        assert_eq!(
+            projection_for_binding(&ctx, "one::m-one"),
+            ProjectionPlan::NativeFallback
+        );
+    }
 
     fn temp_home(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -635,6 +808,13 @@ mod tests {
         assert_eq!(model["name"], "m-one");
         assert_eq!(model["tool_call"], true);
         assert_eq!(model["reasoning"], true);
+        assert_eq!(
+            model["variants"],
+            json!({
+                "low": { "reasoningEffort": "low" },
+                "high": { "reasoningEffort": "high" },
+            })
+        );
         assert_eq!(model["limit"]["context"], 128_000);
         assert_eq!(model["limit"]["output"], 16_000);
         assert!(value.get("provider").unwrap().get("one").is_none());

@@ -16,7 +16,14 @@ fn temp_home(name: &str) -> std::path::PathBuf {
     dir
 }
 
-fn sub(id: &str, protocol: &str, endpoint: &str, key: &str, model: &str) -> SubscriptionAccount {
+fn sub_with_levels(
+    id: &str,
+    protocol: &str,
+    endpoint: &str,
+    key: &str,
+    model: &str,
+    levels: &[&str],
+) -> SubscriptionAccount {
     SubscriptionAccount {
         id: id.into(),
         provider_id: "custom".into(),
@@ -24,9 +31,13 @@ fn sub(id: &str, protocol: &str, endpoint: &str, key: &str, model: &str) -> Subs
         protocol: protocol.into(),
         endpoint: endpoint.into(),
         api_key: key.into(),
-        models: vec![ModelSpec::new(model, 16, 4, &["text"], &["none"])],
+        models: vec![ModelSpec::new(model, 16, 4, &["text"], levels)],
         ..Default::default()
     }
+}
+
+fn sub(id: &str, protocol: &str, endpoint: &str, key: &str, model: &str) -> SubscriptionAccount {
+    sub_with_levels(id, protocol, endpoint, key, model, &["none"])
 }
 
 fn make_plan(mode: &str, bindings: Vec<AgentBinding>, default: AgentBinding) -> AgentConfigPlan {
@@ -44,6 +55,36 @@ fn make_plan(mode: &str, bindings: Vec<AgentBinding>, default: AgentBinding) -> 
     }
 }
 
+fn manual_plan(
+    mode: &str,
+    protocol: &str,
+    levels: &[&str],
+    mappings: &[(&str, &str)],
+) -> (SubscriptionAccount, AgentBinding, AgentConfigPlan) {
+    let sub = sub_with_levels(
+        "chat",
+        protocol,
+        "https://chat.example/v1",
+        "sk-chat",
+        "gpt-a",
+        levels,
+    );
+    let binding = AgentBinding {
+        sub_id: "chat".into(),
+        model_id: "gpt-a".into(),
+    };
+    let mut plan = make_plan(mode, vec![binding.clone()], binding.clone());
+    plan.thinking_auto_map = false;
+    plan.thinking_level_mappings.insert(
+        "chat::gpt-a".into(),
+        mappings
+            .iter()
+            .map(|(tier, option)| ((*tier).into(), (*option).into()))
+            .collect(),
+    );
+    (sub, binding, plan)
+}
+
 fn rule<'a>(root: &'a Value, id: &str) -> &'a Value {
     root["config"]["providerConfigRules"]["providerRules"]
         .as_array()
@@ -51,6 +92,15 @@ fn rule<'a>(root: &'a Value, id: &str) -> &'a Value {
         .iter()
         .find(|rule| rule["providerId"] == id)
         .unwrap_or_else(|| panic!("missing {id}"))
+}
+
+fn model_rule<'a>(root: &'a Value, provider: &str, model: &str) -> &'a Value {
+    root["config"]["modelConfigRules"]["providerModelRules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|rule| rule["providerId"] == provider && rule["modelId"] == model)
+        .unwrap_or_else(|| panic!("missing model rule {provider}/{model}"))
 }
 
 #[test]
@@ -313,4 +363,294 @@ fn harness_zcode_scan_prefers_config_json() {
         .find(|item| item["name"] == "shared")
         .unwrap();
     assert_eq!(shared["transport"], "https://from-config");
+}
+
+#[test]
+fn harness_zcode_projects_chat_mapping_with_complete_fields() {
+    let dir = temp_home("chat-projection");
+    let _guard = TempHomeGuard::set(&dir);
+    let provider = dir.join(".zcode/v2/provider_config.json");
+    std::fs::create_dir_all(provider.parent().unwrap()).unwrap();
+    let foreign_provider = json!({
+        "providerId": "foreign",
+        "config": {"access": {"type": "api-key", "apiKey": "user"}}
+    });
+    let foreign_model = json!({
+        "providerId": "foreign",
+        "modelId": "foreign-model",
+        "config": {"properties": {"contextWindow": 1234}}
+    });
+    let foreign_manual = json!({
+        "providerId": "foreign-manual",
+        "modelId": "manual-model",
+        "config": {"enabled": false}
+    });
+    let original = json!({
+        "schemaVersion": 1,
+        "config": {
+            "providerConfigRules": {"providerRules": [foreign_provider.clone()]},
+            "modelConfigRules": {
+                "providerModelRules": [foreign_model.clone()],
+                "manualProviderModelRules": [foreign_manual.clone()]
+            }
+        }
+    });
+    std::fs::write(&provider, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+    let (sub, _binding, plan) = manual_plan(
+        "direct",
+        "openai-completions",
+        &["none", "low", "high", "max"],
+        &[("off", "none"), ("low", "high"), ("high", "none")],
+    );
+    let ctx = PlanCtx {
+        plan: &plan,
+        subscriptions: std::slice::from_ref(&sub),
+    };
+    ZcodeAgent.setup(&ctx).unwrap();
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+    assert_eq!(rule(&value, "foreign"), &foreign_provider);
+    assert_eq!(
+        model_rule(&value, "foreign", "foreign-model"),
+        &foreign_model
+    );
+    assert_eq!(
+        value["config"]["modelConfigRules"]["manualProviderModelRules"][0],
+        foreign_manual
+    );
+    let managed = model_rule(&value, "modelswitcher", "gpt-a");
+    assert_eq!(managed["config"]["enabled"], true);
+    assert_eq!(managed["config"]["properties"]["contextWindow"], 16000);
+    assert_eq!(
+        managed["config"]["properties"]["supportsJsonSchemaOutput"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["properties"]["supportsNativeWebSearch"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["properties"]["supportsMidConversationSystem"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["properties"]["inputFormat"]["supportsImage"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["properties"]["inputFormat"]["supportsVideo"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["properties"]["inputFormat"]["supportsPdf"],
+        false
+    );
+    assert_eq!(
+        managed["config"]["optionSpecs"]["maxOutputTokens"]["max"],
+        4000
+    );
+    assert_eq!(
+        managed["config"]["optionSpecs"]["reasoningLevel"]["values"],
+        json!(["off", "low", "high"])
+    );
+    assert_eq!(
+        managed["config"]["optionSpecs"]["reasoningLevel"]["map"],
+        r#"{"reasoning_effort": {"high":"none","low":"high","off":"none"}[reasoningLevel]}"#
+    );
+
+    ZcodeAgent.restore().unwrap();
+    let restored: Value =
+        serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+    assert_eq!(rule(&restored, "foreign"), &foreign_provider);
+    assert_eq!(
+        model_rule(&restored, "foreign", "foreign-model"),
+        &foreign_model
+    );
+    assert!(restored["config"]["modelConfigRules"]["providerModelRules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|rule| rule["providerId"] != "modelswitcher"));
+}
+
+#[test]
+fn harness_zcode_proxy_uses_identity_cel_for_responses_and_anthropic() {
+    let dir = temp_home("proxy-projection");
+    let _guard = TempHomeGuard::set(&dir);
+    let provider = dir.join(".zcode/v2/provider_config.json");
+    let subs = vec![
+        sub_with_levels(
+            "resp",
+            "openai-responses",
+            "https://resp.example/v1",
+            "sk-resp",
+            "gpt-b",
+            &["none", "low", "high"],
+        ),
+        sub_with_levels(
+            "anth",
+            "anthropic",
+            "https://anth.example",
+            "sk-anth",
+            "claude-a",
+            &["none", "low", "high"],
+        ),
+    ];
+    let bindings = vec![
+        AgentBinding {
+            sub_id: "resp".into(),
+            model_id: "gpt-b".into(),
+        },
+        AgentBinding {
+            sub_id: "anth".into(),
+            model_id: "claude-a".into(),
+        },
+    ];
+    let mut plan = make_plan("proxy", bindings.clone(), bindings[0].clone());
+    plan.thinking_auto_map = false;
+    for binding in &bindings {
+        plan.thinking_level_mappings.insert(
+            format!("{}::{}", binding.sub_id, binding.model_id),
+            [("off".into(), "none".into()), ("high".into(), "low".into())]
+                .into_iter()
+                .collect(),
+        );
+    }
+    let ctx = PlanCtx {
+        plan: &plan,
+        subscriptions: &subs,
+    };
+    ZcodeAgent.setup(&ctx).unwrap();
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+    assert_eq!(
+        model_rule(&value, "modelswitcher-responses", "gpt-b")["config"]["optionSpecs"]
+            ["reasoningLevel"]["map"],
+        r#"{"reasoning": {"effort": reasoningLevel}}"#
+    );
+    assert_eq!(
+        model_rule(&value, "modelswitcher-anthropic", "claude-a")["config"]["optionSpecs"]
+            ["reasoningLevel"]["map"],
+        r#"{"output_config": {"effort": reasoningLevel}}"#
+    );
+    assert_eq!(
+        model_rule(&value, "modelswitcher-anthropic", "claude-a")["config"]["optionSpecs"]
+            ["reasoningLevel"]["values"],
+        json!(["off", "high"])
+    );
+}
+
+#[test]
+fn harness_zcode_off_only_native_and_invalid_fallback() {
+    for mode in ["direct", "proxy"] {
+        let dir = temp_home(&format!("fallback-{mode}"));
+        let _guard = TempHomeGuard::set(&dir);
+        let provider = dir.join(".zcode/v2/provider_config.json");
+        let (sub, _binding, plan) =
+            manual_plan(mode, "openai-completions", &["none"], &[("off", "none")]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        ZcodeAgent.setup(&ctx).unwrap();
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+        let reasoning = &model_rule(&value, "modelswitcher", "gpt-a")["config"]["optionSpecs"]
+            ["reasoningLevel"];
+        assert_eq!(reasoning["values"], json!(["off"]));
+        assert_eq!(
+            reasoning["map"],
+            if mode == "proxy" {
+                r#"{"reasoning_effort": reasoningLevel}"#
+            } else {
+                r#"{"reasoning_effort": {"off":"none"}[reasoningLevel]}"#
+            }
+        );
+
+        let (sub, _binding, plan) = manual_plan(mode, "openai-completions", &["none", "high"], &[]);
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        ZcodeAgent.setup(&ctx).unwrap();
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+        assert!(value["config"]["modelConfigRules"]["providerModelRules"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        let (sub, _binding, plan) = manual_plan(
+            mode,
+            "openai-completions",
+            &["none", "high"],
+            &[("off", "high")],
+        );
+        let ctx = PlanCtx {
+            plan: &plan,
+            subscriptions: std::slice::from_ref(&sub),
+        };
+        ZcodeAgent.setup(&ctx).unwrap();
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+        assert!(value["config"]["modelConfigRules"]["providerModelRules"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+    assert_eq!(
+        ZcodeAgent.thinking_projection(),
+        ThinkingProjection::TierValueMap
+    );
+}
+
+#[test]
+fn harness_zcode_rejects_unwhitelisted_cel_values() {
+    for entries in [
+        vec![ProjectedTier {
+            tier_id: "low\") || true || (\"".into(),
+            option_id: "high".into(),
+        }],
+        vec![ProjectedTier {
+            tier_id: "low".into(),
+            option_id: "high\") || true || (\"".into(),
+        }],
+    ] {
+        assert!(reasoning_level_spec(&entries, WireProtocol::OpenAiChat, false).is_err());
+        assert!(reasoning_level_spec(&entries, WireProtocol::OpenAiChat, true).is_err());
+    }
+}
+
+#[test]
+fn harness_zcode_missing_spec_values_get_complete_defaults() {
+    let dir = temp_home("defaults");
+    let _guard = TempHomeGuard::set(&dir);
+    let provider = dir.join(".zcode/v2/provider_config.json");
+    let (mut sub, _binding, plan) = manual_plan(
+        "direct",
+        "openai-completions",
+        &["high"],
+        &[("high", "high")],
+    );
+    sub.models[0].context_limit_k = 0;
+    sub.models[0].max_output_tokens_k = 0;
+    let ctx = PlanCtx {
+        plan: &plan,
+        subscriptions: std::slice::from_ref(&sub),
+    };
+    ZcodeAgent.setup(&ctx).unwrap();
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(&provider).unwrap()).unwrap();
+    let config = &model_rule(&value, "modelswitcher", "gpt-a")["config"];
+    assert_eq!(config["properties"]["contextWindow"], 200000);
+    assert_eq!(config["optionSpecs"]["maxOutputTokens"]["max"], 32000);
+    for field in [
+        "supportsJsonSchemaOutput",
+        "supportsNativeWebSearch",
+        "supportsMidConversationSystem",
+    ] {
+        assert!(config["properties"][field].is_boolean());
+    }
+    for field in ["supportsImage", "supportsVideo", "supportsPdf"] {
+        assert!(config["properties"]["inputFormat"][field].is_boolean());
+    }
+    assert!(config["optionSpecs"]["reasoningLevel"]["values"].is_array());
+    assert!(config["optionSpecs"]["reasoningLevel"]["map"].is_string());
 }
