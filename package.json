@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "bun test",
     "preview": "vite preview",
     "tauri": "tauri",
     "release": "tauri build --bundles app && bash src-tauri/macos-widget/build_and_embed.sh"
