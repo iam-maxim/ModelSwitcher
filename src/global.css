@@ -1,0 +1,423 @@
+/* Layout normalisation plus styles for controls that have no Ant Design equivalent. */
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Ant Design does not tokenise native scrollbars. Vertical scrollbars are
+   5px wide; horizontal scrollbars keep their 6px height. Each scrolling
+   element owns its visibility state: scrollbarAutoHide.ts marks only the
+   element that emitted the scroll event and clears that mark 800ms after its
+   last scroll. Every element gets a transparent default so an active parent
+   cannot leak visibility into nested scrollers through custom-property
+   inheritance. There is deliberately no :hover state. */
+:root,
+* {
+  --ui-scrollbar-thumb: transparent;
+}
+[data-ui-scrolling] {
+  --ui-scrollbar-thumb: rgba(128, 128, 128, 0.35);
+}
+::-webkit-scrollbar {
+  width: 5px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ui-scrollbar-thumb);
+  border-radius: 3px;
+}
+[data-ui-scrolling]::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Ant Design paints Table with an opaque container fill that has no component
+   token; let the surrounding card surface show through instead. */
+.ant-table-wrapper .ant-table {
+  background: transparent;
+}
+
+/* ---------- UI motion ----------
+   Every transition added for interface polish reads its duration from these
+   variables, so Settings → 界面动画 switches the whole app to instant. */
+:root {
+  --ui-motion-fast: 140ms;
+  --ui-motion-base: 220ms;
+  --ui-motion-slow: 280ms;
+  --ui-motion-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ui-stagger: 28ms;
+}
+
+html[data-ui-motion="off"] {
+  --ui-motion-fast: 0ms;
+  --ui-motion-base: 0ms;
+  --ui-motion-slow: 0ms;
+  --ui-stagger: 0ms;
+}
+
+@keyframes ui-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-list-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+  }
+  50% {
+    opacity: 0.55;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.1);
+  }
+}
+
+.ui-update-dot {
+  animation: ui-breathe 2s ease-in-out infinite;
+}
+
+html[data-ui-motion="off"] .ui-update-dot {
+  animation: none;
+}
+
+.ui-page {
+  animation: ui-page-in var(--ui-motion-base) var(--ui-motion-ease) both;
+}
+
+.ui-fade-in {
+  animation: ui-fade-in var(--ui-motion-base) var(--ui-motion-ease) both;
+}
+
+.ui-pop-in {
+  animation: ui-pop-in var(--ui-motion-fast) var(--ui-motion-ease) both;
+}
+
+.ui-list-item {
+  animation: ui-list-item-in var(--ui-motion-fast) var(--ui-motion-ease) both;
+  animation-delay: calc(var(--ui-stagger) * var(--ui-index, 0));
+}
+
+.ui-toggle-chip {
+  transition:
+    background-color var(--ui-motion-fast) ease,
+    color var(--ui-motion-fast) ease,
+    opacity var(--ui-motion-fast) ease,
+    transform var(--ui-motion-fast) var(--ui-motion-ease);
+}
+
+.ui-toggle-chip:active {
+  transform: scale(0.92);
+}
+
+.ui-sidebar {
+  overflow: hidden;
+  flex: 0 0 auto;
+  transition: width var(--ui-motion-base) var(--ui-motion-ease);
+}
+
+.ui-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--ui-motion-base) var(--ui-motion-ease);
+}
+
+.ui-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.ui-collapse > * {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* The window is frameless, so Windows caption buttons need custom interaction states. */
+#root .window-controls {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 4px;
+}
+
+#root .window-controls .ant-btn.window-control-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  min-width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--window-control-color);
+  cursor: default;
+}
+
+#root .window-controls .ant-btn.window-control-button .anticon {
+  font-size: 13px;
+}
+
+#root .window-controls .ant-btn.window-control-button:not(:disabled):hover {
+  color: var(--window-control-hover-color);
+  background: var(--window-control-hover-bg);
+}
+
+#root .window-controls .ant-btn.window-control-button:not(:disabled):active {
+  background: var(--window-control-pressed-bg);
+}
+
+#root .window-controls .ant-btn.window-control-button:focus-visible {
+  outline: 2px solid var(--window-control-focus);
+  outline-offset: -3px;
+}
+
+#root .window-controls .ant-btn.window-control-close:not(:disabled):hover {
+  color: #ffffff;
+  background: #c42b1c;
+}
+
+#root .window-controls .ant-btn.window-control-close:not(:disabled):active {
+  color: #ffffff;
+  background: #a4251a;
+}
+
+/* ---------- Agents workspace ---------- */
+.agents-sidebar-group {
+  margin: 2px;
+}
+
+.agents-sidebar-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ui-motion-fast) ease;
+}
+
+.agents-sidebar-group__toggle:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.agents-sidebar-group[data-dark="true"] .agents-sidebar-group__toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.agents-sidebar-group__toggle:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.5);
+  outline-offset: -1px;
+}
+
+.agents-sidebar-group__icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  font-size: 15px;
+}
+
+.agents-sidebar-group__folder,
+.agents-sidebar-group__chevron {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity var(--ui-motion-fast) ease;
+}
+
+.agents-sidebar-group__folder {
+  opacity: 1;
+}
+
+.agents-sidebar-group__chevron {
+  opacity: 0;
+  font-size: 10px;
+  transform: rotate(-90deg);
+  transition:
+    opacity var(--ui-motion-fast) ease,
+    transform var(--ui-motion-fast) var(--ui-motion-ease);
+}
+
+.agents-sidebar-group__chevron[data-expanded="true"] {
+  transform: rotate(0);
+}
+
+.agents-sidebar-group__toggle:hover .agents-sidebar-group__folder,
+.agents-sidebar-group__toggle:focus-visible .agents-sidebar-group__folder {
+  opacity: 0;
+}
+
+.agents-sidebar-group__toggle:hover .agents-sidebar-group__chevron,
+.agents-sidebar-group__toggle:focus-visible .agents-sidebar-group__chevron {
+  opacity: 1;
+}
+
+.agents-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.agents-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: clamp(400px, calc(100vh - 236px), 680px);
+}
+
+.agents-picker-row {
+  padding: 10px 16px;
+  transition: background-color var(--ui-motion-fast) ease;
+}
+
+.agents-picker-row:hover {
+  background-color: rgba(128, 128, 128, 0.05) !important;
+}
+
+.agents-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 80px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--ui-motion-fast) ease,
+    transform var(--ui-motion-fast) var(--ui-motion-ease),
+    filter var(--ui-motion-fast) ease;
+}
+
+.agents-picker-btn:hover {
+  filter: brightness(0.95);
+}
+
+.agents-picker-btn-selected:hover {
+  opacity: 0.88;
+}
+
+.agents-picker-btn:active {
+  transform: scale(0.96);
+}
+
+.agents-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-motion-fast) ease,
+    color var(--ui-motion-fast) ease,
+    border-color var(--ui-motion-fast) ease,
+    opacity var(--ui-motion-fast) ease;
+}
+
+.agents-filter-chip:hover {
+  opacity: 0.86;
+}
+
+.agents-order-row {
+  padding: 8px 14px;
+  transition:
+    background-color var(--ui-motion-fast) ease,
+    opacity var(--ui-motion-fast) ease;
+}
+
+.agents-order-row:hover {
+  background-color: rgba(128, 128, 128, 0.05);
+}
+
+.agents-order-action {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  padding: 0 !important;
+}
+
+@media (max-width: 960px) {
+  .agents-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agents-panel {
+    height: auto;
+    max-height: 460px;
+  }
+}

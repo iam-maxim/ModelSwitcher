@@ -1,0 +1,83 @@
+import { Flex, List, Typography, theme as antdTheme } from "antd";
+import { useSelection } from "../../store";
+import { useI18n } from "../../i18n";
+import { BrandAvatar } from "../ui";
+import type { AgentInfo } from "../../api";
+
+const { Text } = Typography;
+
+export function AgentSidebarList({ agents }: { agents: AgentInfo[] }) {
+  const { selectedAgentId, setSelectedAgentId } = useSelection();
+  const { t } = useI18n();
+  const { token } = antdTheme.useToken();
+  if (agents.length === 0) {
+    return (
+      <Text type="secondary" style={{ fontSize: 12 }}>
+        {t("agents.empty")}
+      </Text>
+    );
+  }
+  return (
+    <List
+      size="small"
+      dataSource={agents}
+      split={false}
+      renderItem={(a) => {
+        const selected = a.id === selectedAgentId;
+        return (
+          <List.Item
+            onClick={() => setSelectedAgentId(a.id)}
+            style={{
+              cursor: "pointer",
+              padding: "7px 10px",
+              margin: "2px 2px",
+              borderRadius: 8,
+              background: selected ? token.colorPrimary : undefined,
+              transition: "background-color var(--ui-motion-fast) ease",
+            }}
+          >
+            <Flex
+              align="center"
+              gap={10}
+              style={{ width: "100%", minWidth: 0, opacity: a.installed && a.enabled ? 1 : 0.55 }}
+            >
+              <BrandAvatar
+                name={a.id}
+                glyph={a.glyph}
+                color={selected ? "#FFFFFF" : "currentColor"}
+                size={26}
+              />
+              <Flex vertical style={{ minWidth: 0, flex: 1 }}>
+                <Text
+                  ellipsis
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 400,
+                    lineHeight: "18px",
+                    color: selected ? "#FFFFFF" : undefined,
+                  }}
+                >
+                  {a.name}
+                </Text>
+                <Text
+                  ellipsis
+                  style={{
+                    fontSize: 11,
+                    lineHeight: "15px",
+                    color: selected ? "rgba(255,255,255,0.85)" : token.colorTextSecondary,
+                  }}
+                >
+                  {!a.installed
+                    ? t("common.notInstalled")
+                    : a.enabled
+                    ? t("agents.modelsCount", { count: a.bindingCount })
+                    : t("agents.disabledDefault")}
+                </Text>
+              </Flex>
+            </Flex>
+          </List.Item>
+        );
+      }}
+    />
+  );
+}

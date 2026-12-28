@@ -1,0 +1,744 @@
+pub mod antigravity;
+// pub mod antigravity_cli; // Antigravity CLI 已停用：wrapper 与独立配置目录已清理，与桌面版共用 ~/.gemini
+pub mod claude_code;
+pub mod claude_desktop;
+pub mod codebuddy;
+pub mod codex;
+pub mod config_io;
+pub mod detect;
+pub mod env_policy;
+pub mod dsh;
+pub mod grok_build;
+pub mod kilo;
+pub mod kimi;
+pub mod mcp_bridge_config;
+pub mod mimocode;
+pub mod omp;
+pub mod opencode;
+pub mod pi;
+pub mod probe;
+pub mod qwen;
+pub mod stepcode;
+pub mod thinking;
+pub mod zcode;
+
+
+pub use detect::{application_exists, command_exists};
+pub use thinking::{
+    canonical_thinking_tiers, claude_thinking_tiers, default_read_incoming_thinking,
+    automatic_thinking_mappings,
+    HarnessThinkingTier, IncomingThinking, ThinkingForwardMode,
+};
+pub use probe::BackgroundProbeKind;
+
+use crate::model::{
+    ordered_bindings_default_first, AgentBinding, AgentConfigPlan, ModelSpec, SubscriptionAccount,
+    WireProtocol,
+};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDescriptor {
+    pub id: String,
+    pub display_name: String,
+    pub icon_glyph: String,
+    pub supports_multi_provider: bool,
+    pub primary_config_path: String,
+    pub skills_dir: String,
+}
+
+pub struct PlanCtx<'a> {
+    pub plan: &'a AgentConfigPlan,
+    pub subscriptions: &'a [SubscriptionAccount],
+}
+
+impl<'a> PlanCtx<'a> {
+    pub fn find_sub(&self, sub_id: &str) -> Option<&'a SubscriptionAccount> {
+        self.subscriptions.iter().find(|s| s.id == sub_id)
+    }
+    pub fn find_spec(&self, sub_id: &str, model_id: &str) -> Option<&'a ModelSpec> {
+        self.find_sub(sub_id)
+            .and_then(|s| s.models.iter().find(|m| m.id == model_id))
+    }
+    pub fn ordered(&self) -> Vec<AgentBinding> {
+        ordered_bindings_default_first(self.plan)
+    }
+    /// 返回写入 Agent 配置时的模型显示名称：与用户设置完全一致，未设置时回退为模型 ID。
+    pub fn model_display_name(&self, sub_id: &str, model_id: &'a str) -> &'a str {
+        self.find_spec(sub_id, model_id)
+            .map(|sp| sp.display_name_for_user())
+            .unwrap_or(model_id)
+    }
+    /// 在代理模式下为跨订阅同名的模型生成不冲突的暴露 ID 与区分显示名。
+    pub fn exposed_model_map(&self) -> HashMap<(String, String), ExposedBindingInfo> {
+        build_exposed_model_map(self.plan, self.subscriptions)
+    }
+}
+
+/// 代理模式下单个绑定对外暴露的模型 ID 与展示名称。
+#[derive(Clone, Debug)]
+pub struct ExposedBindingInfo {
+    pub exposed_id: String,
+    pub display_name: String,
+}
+
+/// 将任意名称规范化为小写 ASCII slug（`[a-z0-9-]`），为空时返回 `None`。
+pub fn sanitize_ascii_slug(raw: &str) -> Option<String> {
+    let mut base = String::new();
+    let mut prev_dash = false;
+    for ch in raw.trim().to_ascii_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            base.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !base.is_empty() {
+            base.push('-');
+            prev_dash = true;
+        }
+    }
+    while base.ends_with('-') {
+        base.pop();
+    }
+    if base.is_empty() {
+        None
+    } else {
+        Some(base)
+    }
+}
+
+/// 为模型展示名附带 Provider（订阅）名称：`模型名 (Provider)`。
+/// 若基础展示名已包含该 Provider 名称（忽略大小写），则不重复追加。
+pub fn format_model_display_with_provider(
+    base_display: &str,
+    sub: Option<&SubscriptionAccount>,
+    sub_id: &str,
+) -> String {
+    let sub_label = sub
+        .map(|s| s.name.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(sub_id);
+    if sub_label.is_empty()
+        || base_display
+            .to_ascii_lowercase()
+            .contains(&sub_label.to_ascii_lowercase())
+    {
+        base_display.to_string()
+    } else {
+        format!("{} ({})", base_display, sub_label)
+    }
+}
+
+/// 为 `plan` 中的所有 `(sub_id, model_id)` 绑定计算暴露给 Agent 的模型 ID 与显示名。
+///
+/// 所有绑定在展示名称中附带 ` (Provider)` 后缀，便于区分不同 Provider 下的模型；
+/// 当同一 `model_id` 在代理模式下出现在多个不同订阅中时，暴露 ID 自动追加 `@<sub_slug>` 后缀，
+/// 避免按模型 ID 索引的 Agent 将多个 Provider 的同名模型合并。
+pub fn build_exposed_model_map(
+    plan: &AgentConfigPlan,
+    subscriptions: &[SubscriptionAccount],
+) -> HashMap<(String, String), ExposedBindingInfo> {
+    let ordered = ordered_bindings_default_first(plan);
+    let mut result = HashMap::new();
+
+    if plan.route_mode != "proxy" {
+        for b in &ordered {
+            if b.model_id.trim().is_empty() {
+                continue;
+            }
+            let sub = subscriptions.iter().find(|s| s.id == b.sub_id);
+            let base_display = sub
+                .and_then(|s| s.models.iter().find(|m| m.id == b.model_id))
+                .map(|m| m.display_name_for_user().to_string())
+                .unwrap_or_else(|| b.model_id.clone());
+            let display_name = format_model_display_with_provider(&base_display, sub, &b.sub_id);
+            result
+                .entry((b.sub_id.clone(), b.model_id.clone()))
+                .or_insert(ExposedBindingInfo {
+                    exposed_id: b.model_id.clone(),
+                    display_name,
+                });
+        }
+        return result;
+    }
+
+    let mut subs_per_model: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for b in &ordered {
+        if !b.model_id.trim().is_empty() {
+            subs_per_model
+                .entry(b.model_id.as_str())
+                .or_default()
+                .insert(b.sub_id.as_str());
+        }
+    }
+
+    let mut used_sub_slugs = HashSet::new();
+    let mut sub_slugs: HashMap<String, String> = HashMap::new();
+    for b in &ordered {
+        if b.model_id.trim().is_empty() || sub_slugs.contains_key(&b.sub_id) {
+            continue;
+        }
+        let sub = subscriptions.iter().find(|s| s.id == b.sub_id);
+        let base_slug = sub
+            .and_then(|s| sanitize_ascii_slug(&s.name))
+            .or_else(|| sanitize_ascii_slug(&b.sub_id))
+            .unwrap_or_else(|| "sub".to_string());
+        let slug = if used_sub_slugs.insert(base_slug.clone()) {
+            base_slug
+        } else {
+            let mut idx = 2usize;
+            loop {
+                let candidate = format!("{}-{}", base_slug, idx);
+                if used_sub_slugs.insert(candidate.clone()) {
+                    break candidate;
+                }
+                idx += 1;
+            }
+        };
+        sub_slugs.insert(b.sub_id.clone(), slug);
+    }
+
+    let mut used_exposed_ids: HashSet<String> = HashSet::new();
+    // 先保留非冲突的原始 model_id，避免后续生成的带后缀 ID 意外碰撞。
+    for b in &ordered {
+        if b.model_id.trim().is_empty() {
+            continue;
+        }
+        let is_colliding = subs_per_model
+            .get(b.model_id.as_str())
+            .is_some_and(|s| s.len() > 1);
+        if !is_colliding {
+            used_exposed_ids.insert(b.model_id.clone());
+        }
+    }
+
+    for b in &ordered {
+        if b.model_id.trim().is_empty() {
+            continue;
+        }
+        let key = (b.sub_id.clone(), b.model_id.clone());
+        if result.contains_key(&key) {
+            continue;
+        }
+        let sub = subscriptions.iter().find(|s| s.id == b.sub_id);
+        let base_display = sub
+            .and_then(|s| s.models.iter().find(|m| m.id == b.model_id))
+            .map(|m| m.display_name_for_user().to_string())
+            .unwrap_or_else(|| b.model_id.clone());
+        let is_colliding = subs_per_model
+            .get(b.model_id.as_str())
+            .is_some_and(|s| s.len() > 1);
+        let display_name = format_model_display_with_provider(&base_display, sub, &b.sub_id);
+        if !is_colliding {
+            result.insert(
+                key,
+                ExposedBindingInfo {
+                    exposed_id: b.model_id.clone(),
+                    display_name,
+                },
+            );
+            continue;
+        }
+
+        let slug = sub_slugs
+            .get(&b.sub_id)
+            .map(String::as_str)
+            .unwrap_or("sub");
+        let base_exposed = format!("{}@{}", b.model_id, slug);
+        let exposed_id = if used_exposed_ids.insert(base_exposed.clone()) {
+            base_exposed
+        } else {
+            let mut idx = 2usize;
+            loop {
+                let candidate = format!("{}-{}", base_exposed, idx);
+                if used_exposed_ids.insert(candidate.clone()) {
+                    break candidate;
+                }
+                idx += 1;
+            }
+        };
+
+        result.insert(
+            key,
+            ExposedBindingInfo {
+                exposed_id,
+                display_name,
+            },
+        );
+    }
+
+    result
+}
+
+pub struct GatewayLocalResponse {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentConfigView {
+    pub path: String,
+    pub exists: bool,
+    pub content: String,
+}
+
+/// Core Agent abstraction.
+///
+/// Adding a new Agent only requires implementing `Agent` in `agents/<name>.rs`
+/// and registering it in `AgentRegistry::init` — zero edits needed in gateway, ops, or state.
+pub trait Agent: Send + Sync {
+    fn id(&self) -> &str;
+    fn descriptor(&self) -> AgentDescriptor;
+    fn icon_file(&self) -> &str;
+
+    /// 是否真实安装在系统中；默认按同名的 CLI 命令检测。
+    fn is_installed(&self) -> bool {
+        command_exists(self.id())
+    }
+
+    /// Path shown in UI (can be dynamic, e.g. Claude Desktop).
+    fn display_config_path(&self) -> String {
+        self.descriptor().primary_config_path
+    }
+
+    // ---- Local config / MCP management ----
+
+    fn preview_config(&self, ctx: &PlanCtx<'_>) -> String;
+    /// 生成与最终写入磁盘一致的完整主配置预览（对将 MCP 合并进同一主配置文件的 Agent 额外合并 `mcp_servers`）。
+    fn preview_config_with_mcp(&self, ctx: &PlanCtx<'_>, _mcp_servers: &[Value]) -> String {
+        self.preview_config(ctx)
+    }
+    fn setup(&self, ctx: &PlanCtx<'_>) -> Result<String, String>;
+    fn restore(&self) -> Result<(), String>;
+    fn sync_mcp(&self, servers: &[Value]) -> Result<(), String>;
+    fn scan_mcp(&self) -> Vec<Value>;
+
+    /// 读取当前磁盘上的主配置文件原始内容（供未启用态与已启用态双视图预览）。
+    fn read_current_config(&self) -> Result<CurrentConfigView, String> {
+        let raw_path = self.display_config_path();
+        if raw_path.trim().is_empty() {
+            return Ok(CurrentConfigView {
+                path: String::new(),
+                exists: false,
+                content: String::new(),
+            });
+        }
+        let real = crate::paths::expand_home(&raw_path);
+        if !real.is_file() {
+            return Ok(CurrentConfigView {
+                path: crate::paths::display_path(std::path::Path::new(&raw_path)),
+                exists: false,
+                content: String::new(),
+            });
+        }
+        let content = std::fs::read_to_string(&real)
+            .map_err(|e| format!("无法读取配置文件 {}：{}", real.display(), e))?;
+        Ok(CurrentConfigView {
+            path: crate::paths::display_path(std::path::Path::new(&raw_path)),
+            exists: true,
+            content,
+        })
+    }
+
+    /// 恢复对应 harness 的本地配置文件为官方出厂默认配置。
+    fn reset_to_factory_default(&self) -> Result<String, String>;
+
+    /// 返回本地用量读取数据源；不支持本地读取时返回 `None`。
+    fn local_usage_source(&self) -> Option<Box<dyn crate::usage_import::UsageSource>> {
+        None
+    }
+
+    // ---- Gateway ingress / egress adaptation ----
+
+    /// Default wire protocol this agent speaks when path detection is ambiguous.
+    fn default_ingress_protocol(&self) -> WireProtocol {
+        WireProtocol::OpenAiChat
+    }
+
+    /// Detect incoming wire protocol for a gateway request path.
+    fn detect_ingress_protocol(&self, path: &str) -> WireProtocol {
+        WireProtocol::detect_from_path(path).unwrap_or_else(|| self.default_ingress_protocol())
+    }
+
+    /// Public model identifier exposed to this agent (e.g. Claude Desktop alias mapping).
+    fn public_model_id(&self, _index: usize, model_id: &str) -> String {
+        model_id.to_string()
+    }
+
+    /// Normalize an incoming model id from this agent before matching against bindings.
+    fn normalize_incoming_model(&self, model_id: &str) -> String {
+        model_id.to_string()
+    }
+
+    /// Extract a client-provided session id from headers/body if available.
+    fn extract_session_id(&self, headers: &[(String, String)], _body: &Value) -> Option<String> {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("commandcode-session-id"))
+            .or_else(|| {
+                headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("x-session-id"))
+            })
+            .map(|(_, v)| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+
+    /// 该 Agent 是否提供「锁定辅助模型」开关。默认没有。
+    fn supports_auxiliary_model_lock(&self) -> bool {
+        false
+    }
+
+    /// 是否由网关把“无非空 tools/functions 的单轮小请求”判定为客户端后台探针，
+    /// 并改道到该 Agent 的当前活跃模型（默认绑定）。
+    ///
+    /// 默认关闭。支持该特性的 harness 仅在配置里的开关打开时返回 true。
+    fn intercept_background_probes(&self, _plan: Option<&AgentConfigPlan>) -> bool {
+        false
+    }
+
+    /// 识别请求是否为模型可用性 / 健康检查 / `set_model` 切换校验探针（虚方法，带跨协议通用实现）。
+    ///
+    /// 返回 `true` 时，即使命中后台探针候选，网关也必须保留目标模型路由，绝不改道至默认绑定。
+    /// 子类可根据具体 harness 的探针结构覆写补充或收紧。
+    fn is_model_availability_probe(
+        &self,
+        req_json: &Value,
+        body_len: usize,
+        protocol: WireProtocol,
+    ) -> bool {
+        probe::default_is_model_availability_probe(req_json, body_len, protocol)
+    }
+
+    /// 对入站请求进行后台探针分类（模板方法，所有 Agent 共享护栏与模板流程）。
+    fn classify_background_probe(
+        &self,
+        req_json: &Value,
+        body_len: usize,
+        protocol: WireProtocol,
+        plan: Option<&AgentConfigPlan>,
+    ) -> Option<BackgroundProbeKind> {
+        if !self.intercept_background_probes(plan) {
+            return None;
+        }
+        if !probe::is_single_turn_candidate(req_json, body_len) {
+            return None;
+        }
+        if self.is_model_availability_probe(req_json, body_len, protocol) {
+            Some(BackgroundProbeKind::ModelAvailabilityCheck)
+        } else {
+            Some(BackgroundProbeKind::BackgroundTask)
+        }
+    }
+
+    /// Handle agent-local gateway endpoints (like `/v1/models` or `/v1/messages/count_tokens`).
+    fn handle_local_endpoint(
+        &self,
+        method: &str,
+        upstream_suffix: &str,
+        body: &[u8],
+        subs: &[SubscriptionAccount],
+        plan: Option<&AgentConfigPlan>,
+    ) -> Option<GatewayLocalResponse> {
+        // Claude Desktop probes HEAD/GET /api/hello to verify connectivity.
+        // Answer locally so the probe is neither forwarded to an upstream
+        // provider that does not implement it nor recorded in the usage log.
+        if (method == "HEAD" || method == "GET")
+            && (upstream_suffix == "/api/hello" || upstream_suffix.starts_with("/api/hello?"))
+        {
+            let (content_type, body) = if method == "HEAD" {
+                ("text/plain", Vec::new())
+            } else {
+                (
+                    "application/json",
+                    serde_json::to_vec(&json!({"status": "ok"})).unwrap_or_default(),
+                )
+            };
+            return Some(GatewayLocalResponse {
+                status: 200,
+                content_type,
+                body,
+            });
+        }
+
+        if method == "GET"
+            && (upstream_suffix == "/v1/models"
+                || upstream_suffix == "/models"
+                || upstream_suffix.starts_with("/v1/models?"))
+        {
+            let mut data = vec![];
+            if let Some(p) = plan {
+                let ordered = ordered_bindings_default_first(p);
+                let exposed_map = build_exposed_model_map(p, subs);
+                for (i, b) in ordered.iter().enumerate() {
+                    let sub_name = subs
+                        .iter()
+                        .find(|s| s.id == b.sub_id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_else(|| b.sub_id.clone());
+                    let info = exposed_map.get(&(b.sub_id.clone(), b.model_id.clone()));
+                    let exposed = if p.route_mode == "proxy" {
+                        if let Some(id) = info
+                            .map(|v| v.exposed_id.as_str())
+                            .filter(|id| *id != b.model_id)
+                        {
+                            id.to_string()
+                        } else {
+                            self.public_model_id(i, &b.model_id)
+                        }
+                    } else {
+                        self.public_model_id(i, &b.model_id)
+                    };
+                    // 展示名称优先使用用户自定义的模型显示名称，未设置时回退为模型 ID。
+                    let shown = info
+                        .map(|v| v.display_name.clone())
+                        .unwrap_or_else(|| b.model_id.clone());
+                    data.push(json!({
+                        "id": exposed,
+                        "object": "model",
+                        "type": "model",
+                        "display_name": shown,
+                        "owned_by": sub_name,
+                    }));
+                }
+            }
+            let bytes =
+                serde_json::to_vec(&json!({"object": "list", "data": data, "has_more": false}))
+                    .unwrap_or_default();
+            return Some(GatewayLocalResponse {
+                status: 200,
+                content_type: "application/json",
+                body: bytes,
+            });
+        }
+
+        if method == "POST" && upstream_suffix.contains("/count_tokens") {
+            let est = (body.len() / 4).max(1);
+            let bytes = serde_json::to_vec(&json!({"input_tokens": est})).unwrap_or_default();
+            return Some(GatewayLocalResponse {
+                status: 200,
+                content_type: "application/json",
+                body: bytes,
+            });
+        }
+
+        None
+    }
+
+    /// Optional hook to adjust an incoming raw JSON request before protocol decoding/passthrough.
+    fn on_ingress_request(&self, _req: &mut Value, _protocol: WireProtocol) {}
+
+    // ---- Thinking tiers (父类虚函数约定；子类按自身架构实现) ----
+
+    /// 该 harness 暴露给用户的思考档位清单。
+    /// 默认提供标准七档；使用私有档位命名的 harness 覆写此方法。
+    fn thinking_tiers(&self) -> Vec<HarnessThinkingTier> {
+        canonical_thinking_tiers()
+    }
+
+    /// 该 harness 的思考参数转发模式（网关运行时按此分派改写策略）。
+    /// 默认按标准 OpenAI / Anthropic 语义改写；私有 schema 的 harness 覆写此方法。
+    fn thinking_forward_mode(&self) -> ThinkingForwardMode {
+        ThinkingForwardMode::CanonicalPassthrough
+    }
+
+    /// 入站思考状态 → 该 harness 标准档位 ID 的识别规则。
+    ///
+    /// 父类按线协议给默认实现；需要私有归档规则的 harness（如 Antigravity 先剥
+    /// model 的 `-<effort>` 后缀变体）覆写本方法。
+    fn incoming_tier_of(&self, req: &Value, protocol: WireProtocol) -> IncomingThinking {
+        default_read_incoming_thinking(req, protocol)
+    }
+}
+
+// ---------- Registry ----------
+
+pub struct AgentRegistry {
+    agents: Vec<Arc<dyn Agent>>,
+}
+
+impl AgentRegistry {
+    fn init() -> Self {
+        Self {
+            agents: vec![
+                Arc::new(opencode::OpenCodeAgent),
+                Arc::new(claude_code::ClaudeCodeAgent),
+                Arc::new(claude_desktop::ClaudeDesktopAgent),
+                Arc::new(codex::CodexAgent),
+                Arc::new(omp::OmpAgent),
+                Arc::new(pi::PiAgent),
+                Arc::new(antigravity::AntigravityAgent),
+                // Arc::new(antigravity_cli::AntigravityCliAgent), // 已停用（见文件头模块注释）
+                Arc::new(grok_build::GrokBuildAgent),
+                Arc::new(dsh::DshAgent),
+                Arc::new(qwen::QwenAgent),
+                Arc::new(codebuddy::CodeBuddyAgent),
+                Arc::new(kimi::KimiAgent),
+                Arc::new(mimocode::MimoCodeAgent),
+                Arc::new(zcode::ZcodeAgent),
+                Arc::new(kilo::KiloAgent),
+                Arc::new(stepcode::StepcodeAgent),
+            ],
+        }
+    }
+
+    pub fn all(&self) -> &[Arc<dyn Agent>] {
+        &self.agents
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<dyn Agent>> {
+        self.agents.iter().find(|a| a.id() == id).cloned()
+    }
+
+    pub fn get_or_default(&self, id: &str) -> Arc<dyn Agent> {
+        self.get(id).unwrap_or_else(|| self.agents[0].clone())
+    }
+
+    pub fn icon_file_for(&self, id: &str) -> Option<&str> {
+        self.agents
+            .iter()
+            .find(|a| a.id() == id)
+            .map(|a| a.icon_file())
+    }
+
+    pub fn descriptors(&self) -> Vec<AgentDescriptor> {
+        self.agents.iter().map(|a| a.descriptor()).collect()
+    }
+}
+
+pub fn registry() -> &'static AgentRegistry {
+    static REG: OnceLock<AgentRegistry> = OnceLock::new();
+    REG.get_or_init(AgentRegistry::init)
+}
+
+// ---------- Convenience facade functions ----------
+
+pub fn builtin_agents() -> Vec<AgentDescriptor> {
+    registry().descriptors()
+}
+
+pub fn agent_by_id(id: &str) -> Option<AgentDescriptor> {
+    registry().get(id).map(|a| a.descriptor())
+}
+
+/// Validate that no OAuth subscription is bound in direct mode.
+/// Short-lived OAuth access tokens must never be written into Harness configs.
+pub fn validate_direct_mode_oauth(ctx: &PlanCtx<'_>) -> Result<(), String> {
+    if ctx.plan.route_mode == "proxy" {
+        return Ok(());
+    }
+    for b in ctx.ordered() {
+        if let Some(sub) = ctx.find_sub(&b.sub_id) {
+            if sub.is_oauth() {
+                return Err(format!(
+                    "订阅「{}」使用 xAI OAuth 认证，不支持「直写配置」模式（短时令牌不可写入 Agent 配置文件）。请切换为「本地路由」模式并保持 ModelSwitcher 运行。",
+                    sub.name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn preview_config_with_mcp(agent_id: &str, ctx: &PlanCtx<'_>, mcp_servers: &[Value]) -> String {
+    if let Err(err) = validate_direct_mode_oauth(ctx) {
+        return format!("// 无法生成直写配置：\n// {}", err);
+    }
+    registry()
+        .get(agent_id)
+        .map(|a| a.preview_config_with_mcp(ctx, mcp_servers))
+        .unwrap_or_default()
+}
+
+pub fn setup(agent_id: &str, ctx: &PlanCtx<'_>) -> Result<String, String> {
+    validate_direct_mode_oauth(ctx)?;
+    let ag = registry()
+        .get(agent_id)
+        .ok_or_else(|| format!("未知 Agent: {}", agent_id))?;
+    ag.setup(ctx)
+}
+
+pub fn restore(agent_id: &str) -> Result<(), String> {
+    if let Some(ag) = registry().get(agent_id) {
+        ag.restore()?;
+    }
+    Ok(())
+}
+
+pub fn sync_mcp(agent_id: &str, servers: &[Value]) -> Result<(), String> {
+    if let Some(ag) = registry().get(agent_id) {
+        return ag.sync_mcp(servers);
+    }
+    Ok(())
+}
+
+pub fn scan_mcp(agent_id: &str) -> Vec<Value> {
+    registry()
+        .get(agent_id)
+        .map(|a| a.scan_mcp())
+        .unwrap_or_default()
+}
+
+pub fn read_current_config(agent_id: &str) -> Result<CurrentConfigView, String> {
+    let ag = registry()
+        .get(agent_id)
+        .ok_or_else(|| format!("未知 Agent: {}", agent_id))?;
+    ag.read_current_config()
+}
+
+pub fn reset_to_factory_default(agent_id: &str) -> Result<String, String> {
+    let ag = registry()
+        .get(agent_id)
+        .ok_or_else(|| format!("未知 Agent: {}", agent_id))?;
+    ag.reset_to_factory_default()
+}
+
+/// 按订阅上的协议标记解析上游线协议。没有订阅时回落到 OpenAI Chat。
+pub(crate) fn protocol_for_sub(sub: Option<&SubscriptionAccount>) -> WireProtocol {
+    match sub {
+        None => WireProtocol::OpenAiChat,
+        Some(s) => {
+            if let Some(prov) = crate::providers::registry().get(&s.provider_id) {
+                prov.resolve_upstream_protocol(s, WireProtocol::OpenAiChat, "")
+            } else if !s.protocol.contains('/') {
+                WireProtocol::from_label(&s.protocol).unwrap_or(WireProtocol::OpenAiChat)
+            } else {
+                WireProtocol::OpenAiChat
+            }
+        }
+    }
+}
+
+/// Resolve the inference endpoint for a subscription + wire protocol via its Provider.
+pub fn endpoint_for_sub(sub: &SubscriptionAccount, protocol: WireProtocol) -> String {
+    if let Some(prov) = crate::providers::registry().get(&sub.provider_id) {
+        let ep = prov.resolve_endpoint(sub, protocol);
+        if !ep.is_empty() {
+            return ep;
+        }
+    }
+    sub.endpoint.trim().trim_end_matches('/').to_string()
+}
+
+/// Resolve the Anthropic-compatible endpoint for a subscription by delegating to its Provider.
+pub fn anthropic_endpoint_for_sub(sub: Option<&SubscriptionAccount>) -> String {
+    let Some(s) = sub else {
+        return "https://api.anthropic.com".to_string();
+    };
+    if let Some(prov) = crate::providers::registry().get(&s.provider_id) {
+        let ep = prov.resolve_endpoint(s, WireProtocol::Anthropic);
+        if !ep.is_empty() {
+            return ep;
+        }
+    }
+    let ep = s.endpoint.trim().trim_end_matches('/');
+    let stripped = ep.strip_suffix("/v1").unwrap_or(ep);
+    if stripped.is_empty() {
+        "https://api.anthropic.com".to_string()
+    } else {
+        stripped.to_string()
+    }
+}

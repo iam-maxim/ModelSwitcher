@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7F8FA"/>
+      <stop offset="100%" stop-color="#E9ECEF"/>
+    </linearGradient>
+    <linearGradient id="cardBack" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5B5CE6"/>
+      <stop offset="100%" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="cardMid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="cardFront" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.97"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="44" y="44" width="424" height="424" rx="96" fill="url(#bg)" stroke="#D8DCE2" stroke-width="4"/>
+  <ellipse cx="290" cy="364" rx="88" ry="24" fill="url(#glow)"/>
+  <g transform="rotate(-11 215 235)">
+    <rect x="108" y="142" width="212" height="148" rx="22" fill="url(#cardBack)"/>
+    <rect x="172" y="156" width="84" height="6" rx="3" fill="#A5B4FC" opacity="0.85"/>
+  </g>
+  <g transform="rotate(-5 245 260)">
+    <rect x="136" y="178" width="216" height="150" rx="22" fill="url(#cardMid)" stroke="#67E8F9" stroke-width="2" stroke-opacity="0.7"/>
+    <rect x="206" y="192" width="82" height="6" rx="3" fill="#CFFAFE" opacity="0.9"/>
+  </g>
+  <rect x="168" y="214" width="224" height="154" rx="24" fill="url(#cardFront)" stroke="#93C5FD" stroke-width="2.5" stroke-opacity="0.65"/>
+  <g fill="none" stroke="#F8FAFC" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M236 266 H322 M300 244 L324 266 L300 288"/>
+    <path d="M324 316 H238 M260 294 L236 316 L260 338"/>
+  </g>
+</svg>

@@ -1,0 +1,371 @@
+//! Application bootstrap and command registration.
+//!
+//! Command adapters live in `commands::*` (thin argument-marshalling over the
+//! service layers); this module only wires them into Tauri, sets up windows
+//! and tray, and spawns the background loops.
+
+mod agents;
+mod analytics;
+mod autostart;
+mod cloud_sync;
+mod commands;
+mod crypto;
+mod gateway;
+mod gateway_auth;
+mod icons;
+mod logger;
+mod model;
+mod modelsdev;
+mod net_guard;
+mod oauth;
+mod ops;
+mod paths;
+mod protocol;
+mod providers;
+mod quota;
+mod quota_types;
+mod settings;
+mod skills;
+mod snapshot;
+mod state;
+mod storage;
+#[cfg(test)]
+mod tests;
+mod updater;
+mod usage_import;
+mod util;
+mod widget_sync;
+mod window;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{Emitter, Manager};
+
+type App = state::AppState;
+
+/// Persisted background quota refresh: fires shortly after startup, then at
+/// each subscription's configured interval.
+fn spawn_quota_refresh_loop(state: App) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let mut last_refreshed: std::collections::HashMap<String, std::time::Instant> =
+            std::collections::HashMap::new();
+        loop {
+            let now = std::time::Instant::now();
+            let subs = state.subs();
+            let active_ids: std::collections::HashSet<String> =
+                subs.iter().map(|s| s.id.clone()).collect();
+            last_refreshed.retain(|id, _| active_ids.contains(id));
+
+            for sub in subs {
+                if !sub.has_usable_credential() || sub.quota_mode == model::QuotaMode::None {
+                    continue;
+                }
+                let interval = std::time::Duration::from_secs(
+                    (sub.refresh_interval_minutes.max(1) as u64) * 60,
+                );
+                let due = last_refreshed
+                    .get(&sub.id)
+                    .map(|prev| now.duration_since(*prev) >= interval)
+                    .unwrap_or(true);
+                if !due {
+                    continue;
+                }
+                last_refreshed.insert(sub.id.clone(), std::time::Instant::now());
+                let _ = ops::quota::fetch_quota_for(&state, &sub).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+    });
+}
+
+/// 主窗口打开且未最小化时，每 5 秒探测一次订阅服务器响应，供信号图标展示。
+fn spawn_signal_refresh_loop(app: tauri::AppHandle, state: App) {
+    tauri::async_runtime::spawn(async move {
+        let inflight = AtomicBool::new(false);
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let visible = app
+                .get_webview_window("main")
+                .map(|win| {
+                    win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if !visible {
+                continue;
+            }
+            if inflight.swap(true, Ordering::SeqCst) {
+                continue;
+            }
+            let signals = ops::subscriptions::probe_subscription_signals(&state).await;
+            inflight.store(false, Ordering::SeqCst);
+            let _ = app.emit("subscription-signals", &signals);
+        }
+    });
+}
+
+/// 本地用量后台增量扫描：启动 3 秒后静默执行一次，随后每 60 秒在主窗口可见时节流执行。
+fn spawn_local_usage_sync_loop(app: tauri::AppHandle, state: App) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let init_state = state.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            usage_import::run_all(&init_state, false);
+        })
+        .await;
+
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let visible = app
+                .get_webview_window("main")
+                .map(|win| {
+                    win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false)
+                })
+                .unwrap_or(false);
+            if !visible {
+                continue;
+            }
+            let loop_state = state.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                usage_import::run_all(&loop_state, false);
+            })
+            .await;
+        }
+    });
+}
+
+/// Headless `ModelSwitcher mcp-bridge` entrypoint. Must not initialize Tauri,
+/// GUI, or SQLite.
+pub fn run_mcp_bridge_cli(args: Vec<String>) -> i32 {
+    ops::mcp_bridge::run_cli(args)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    logger::info("modelswitcher.app", "Application starting");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            // Closing the main window only hides it; the gateway and tray keep running.
+            // On macOS the Dock icon is hidden too (Accessory policy) so the app only
+            // lives in the menu bar until the window is reopened from the tray.
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    window::save_main_position(window);
+                    let _ = window.hide();
+                    #[cfg(target_os = "macos")]
+                    window::set_dock_icon_visible(window.app_handle(), false);
+                }
+                if let tauri::WindowEvent::Focused(false) = event {
+                    window::save_main_position(window);
+                }
+            }
+        })
+        .setup(|app| {
+            // Register managed state *before* any window is created: window
+            // event handlers (CloseRequested/Focused) save geometry via
+            // win.state::<AppInner>(), which panics if manage() hasn't run yet.
+            let state = state::AppInner::new();
+            app.manage(state.clone());
+
+            window::setup_tray(app.handle())?;
+            state.set_app_handle(app.handle().clone());
+            state.set_on_subscriptions_updated(|state| {
+                widget_sync::sync_widget_state(state);
+                #[cfg(target_os = "macos")]
+                if let Some(app) = state.app_handle.get() {
+                    window::refresh_widget_menu(app);
+                }
+            });
+            // 本地 Skill 扫描不访问网络；启动时同步执行，确保首个快照就包含
+            // 各 Harness 目录与 ~/.agents/skills 中的用户级 Skill。
+            let scan_result = ops::skills_ops::scan_skills(&state);
+            logger::info("modelswitcher.skills", &scan_result);
+            let mcp_scan_result = ops::mcp::scan_mcp(&state);
+            logger::info("modelswitcher.mcp", &mcp_scan_result);
+            let skills_desc_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                let updated = ops::skills_ops::sync_external_skill_descriptions(&skills_desc_state).await;
+                if updated > 0 {
+                    logger::info(
+                        "modelswitcher.skills",
+                        &format!("已从 skills.sh 更新 {} 个 Skill 描述", updated),
+                    );
+                }
+            });
+            let widget_refresh_state = state.clone();
+            widget_sync::init_widget_refresh_listener(move || {
+                let hub = widget_refresh_state.clone();
+                Box::pin(async move {
+                    for sub in hub.subs() {
+                        if !sub.has_usable_credential()
+                            || sub.quota_mode == model::QuotaMode::None
+                        {
+                            continue;
+                        }
+                        let _ = ops::quota::fetch_quota_for(&hub, &sub).await;
+                    }
+                })
+            });
+            widget_sync::sync_widget_state(&state);
+            #[cfg(target_os = "macos")]
+            window::refresh_widget_menu(app.handle());
+
+            // Ensure per-install local gateway auth token exists; if newly generated
+            // on upgrade, refresh enabled agent configs so they pick up the new token.
+            let (_, gateway_token_created) = gateway_auth::ensure_gateway_auth_token();
+
+            // Seed gateway port from the persisted setting (single source of truth).
+            let port = ops::common::gateway_port(&state);
+            state.gateway.port.store(port, Ordering::SeqCst);
+            if settings::get_setting_or(&state, "gatewayAutoStart", "false") == "true" {
+                state
+                    .gateway
+                    .start(port, state.clone(), state.models_dev.clone());
+            }
+            if gateway_token_created {
+                let token_refresh_state = state.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let errs = ops::common::refresh_enabled_agent_configs(&token_refresh_state);
+                    if !errs.is_empty() {
+                        logger::warn(
+                            "modelswitcher.gateway",
+                            &format!(
+                                "Initial gateway token agent refresh had errors: {}",
+                                errs.join("; ")
+                            ),
+                        );
+                    }
+                });
+            }
+
+            // Restore the main window position saved at the last close/quit.
+            window::restore_main_position(app.handle());
+
+            // Silent start: keep the app in the menu bar only, no main window.
+            window::apply_silent_start(app.handle(), &state);
+
+            // Background quota refresh loop.
+            spawn_quota_refresh_loop(state.clone());
+
+            // 订阅池信号图标：主窗口可见时每 5 秒刷新一次响应状态。
+            spawn_signal_refresh_loop(app.handle().clone(), state.clone());
+
+            // Background cloud sync periodic pull & debounced auto upload loops.
+            cloud_sync::spawn_background_loops(state.clone());
+
+            // Background local usage ingestion across all 16 harnesses.
+            spawn_local_usage_sync_loop(app.handle().clone(), state.clone());
+
+            // Refresh Claude Desktop mcp-bridge command path / version on startup when needed.
+            let bridge_state = state.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                ops::mcp::refresh_claude_desktop_bridge_if_needed(&bridge_state);
+            });
+
+            // Background update check from GitHub releases.
+            updater::spawn_check(app.handle().clone());
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app::get_snapshot,
+            commands::app::get_available_update,
+            commands::agents::toggle_agent_enabled,
+            commands::agents::set_agent_route_mode,
+            commands::agents::set_lock_auxiliary_model,
+            commands::agents::set_thinking_level_mappings,
+            commands::agents::set_thinking_auto_map,
+            commands::agents::toggle_model_binding,
+            commands::agents::toggle_all_models_for_sub,
+            commands::agents::move_model_binding,
+            commands::agents::set_default_model,
+            commands::agents::preview_agent_config,
+            commands::agents::sync_agent_config,
+            commands::agents::read_agent_config_file,
+            commands::agents::reset_agent_to_default,
+            commands::agents::save_agent_env,
+            commands::agents::get_agent_version,
+            commands::subscriptions::save_subscription_account,
+            commands::subscriptions::move_subscription,
+            commands::subscriptions::delete_subscription_account,
+            commands::subscriptions::toggle_subscription_floating,
+            commands::subscriptions::update_model_limits,
+            commands::subscriptions::update_model_display_name,
+            commands::subscriptions::toggle_model_modality,
+            commands::subscriptions::toggle_model_reasoning,
+            commands::subscriptions::remote_catalog_for_sub,
+            commands::subscriptions::add_models_to_sub,
+            commands::subscriptions::remove_models_from_sub,
+            commands::subscriptions::fetch_remote_models_for_sub,
+            commands::subscriptions::test_subscription_connection,
+            commands::subscriptions::probe_subscription_signals,
+            commands::subscriptions::enrich_model_from_models_dev,
+            commands::subscriptions::refresh_models_dev_catalog,
+            commands::oauth::start_xai_oauth_login,
+            commands::oauth::reopen_xai_oauth_login,
+            commands::oauth::poll_xai_oauth_login,
+            commands::oauth::submit_xai_oauth_manual_code,
+            commands::oauth::cancel_xai_oauth_login,
+            commands::oauth::refresh_xai_oauth_token,
+            commands::oauth::logout_xai_oauth,
+            commands::mcp::save_mcp_server,
+            commands::mcp::delete_mcp_server,
+            commands::mcp::toggle_mcp_target,
+            commands::mcp::scan_agent_mcp_servers,
+            commands::mcp::sync_all_mcp_servers,
+            commands::mcp::test_mcp_server,
+            commands::skills::scan_agent_skills,
+            commands::skills::toggle_skill_target,
+            commands::skills::delete_skill,
+            commands::skills::search_skills_sh,
+            commands::skills::install_skills_from_sh,
+            commands::skills::check_skill_updates,
+            commands::skills::update_skill,
+            commands::skills::update_all_skills,
+            commands::usage::compute_analytics,
+            commands::usage::get_usage_logs_page,
+            commands::usage::get_usage_log_detail,
+            commands::usage::clear_usage_logs,
+            commands::usage::sync_local_usage,
+            commands::quota::refresh_all_quotas,
+            commands::quota::refresh_quota_for_sub,
+            commands::settings::icon_data_uri,
+            commands::settings::get_settings,
+            commands::settings::set_setting,
+            commands::settings::set_gateway_port,
+            commands::settings::gateway_toggle,
+            commands::settings::gateway_start,
+            commands::settings::gateway_stop,
+            commands::cloud_sync::get_cloud_sync_state,
+            commands::cloud_sync::save_cloud_sync_config,
+            commands::cloud_sync::clear_cloud_sync_config,
+            commands::cloud_sync::test_cloud_sync_connection,
+            commands::cloud_sync::upload_cloud_sync,
+            commands::cloud_sync::download_cloud_sync,
+            commands::cloud_sync::open_icloud_sync_dir,
+            commands::app::gateway_running,
+            commands::window::open_log_directory,
+            commands::window::open_backup_directory,
+            commands::app::check_for_updates,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                window::show_main_window(app);
+            }
+            if let tauri::RunEvent::Exit = event {
+                // Persist window positions before the process dies so the next
+                // launch restores them (close-event saving alone misses apps
+                // quit while the windows are still open).
+                if let Some(w) = app.get_webview_window("main") {
+                    window::save_main_position(&w.as_ref().window_ref());
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
+}
