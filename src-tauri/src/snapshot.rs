@@ -33,6 +33,15 @@ fn mask_api_key(key: &str) -> String {
 
 pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
     let (subs, plans) = app.routing_snapshot();
+    // 仅已安装的注册 Agent 参与投影，且每个快照只探测一次安装状态。
+    let active_agents: Vec<_> = plans
+        .iter()
+        .filter(|plan| plan.enabled)
+        .filter_map(|plan| {
+            let agent = crate::agents::registry().get(&plan.agent_id)?;
+            agent.is_installed().then_some((plan, agent))
+        })
+        .collect();
     let mut list = vec![];
     for s in &subs {
         let prov = app.provider_for(&s.provider_id);
@@ -83,13 +92,7 @@ pub fn subscriptions_model(app: &AppInner) -> Vec<Value> {
 
         let model_list: Vec<Value> = s.models.iter().map(|m| m.to_json_value()).collect();
         let mut used_by = vec![];
-        for plan in &plans {
-            let Some(agent) = crate::agents::registry().get(&plan.agent_id) else {
-                continue;
-            };
-            if !plan.enabled {
-                continue;
-            }
+        for (plan, agent) in &active_agents {
             let models: Vec<String> = plan
                 .bindings
                 .iter()

@@ -8,6 +8,7 @@ pub(crate) mod ops;
 pub(crate) mod protocol;
 pub(crate) mod providers;
 pub(crate) mod regression;
+pub(crate) mod snapshot;
 
 use crate::model::{AgentConfigPlan, SubscriptionAccount};
 

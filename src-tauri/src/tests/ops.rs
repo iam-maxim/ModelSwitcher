@@ -766,13 +766,8 @@ fn retired_agent_plan_is_hidden_at_runtime_but_kept_on_disk() {
             .map(|s| s["usedByAgents"].as_array().cloned().unwrap_or_default())
             .unwrap_or_default()
     };
-    // 旧版会显示 3 个；现在孤儿既不进入内存也不被投影计数。
+    // 旧版会显示 3 个；现在仅已安装的注册 Agent 参与投影，孤儿既不进入内存也不被计数。
     let used = used_by(&reopened);
-    assert_eq!(
-        used.len(),
-        2,
-        "usedByAgents should drop the retired agent: {used:?}"
-    );
     assert!(used.iter().all(|u| u["agentId"] != "grok-build-gui"));
     assert!(
         used.iter()
